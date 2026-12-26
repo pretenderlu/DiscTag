@@ -24,7 +24,8 @@
    - 在 macOS（Apple Silicon / Intel）上构建并 ad-hoc 签名，生成两个 DMG；
    - 创建包含以上 4 个资产的**草稿** Release。
 3. 在 GitHub 上核对草稿资产，按以往格式填写发布说明，然后发布。草稿和预发布不会触发应用内更新。
-4. 自动更新要求 Release 资产带有 GitHub 的 `sha256` digest（上传后自动生成），发布后用 `check_for_updates("<旧版本>")` 验证。
+   发布后 `Sync to CNB` 工作流会把该 Release 和全部资产同步到 CNB 镜像 `cnb.cool/pretenderlu/DiscTag`（main 与 tag 在每次推送时已同步）。需要仓库 Secret `CNB`（CNB 访问令牌，权限 `repo-code` 与 `repo-release` 读写）；同步失败时可手动运行该工作流并填写 tag 重试。
+4. 自动更新要求 Release 资产带有 GitHub 的 `sha256` digest（上传后自动生成），发布后用 `check_for_updates("<旧版本>")` 验证。GitHub 无法访问或受限时，应用改读 CNB 网页接口（`Accept: application/vnd.cnb.web+json`，无需登录，附件带 sha256）。
 
 本地构建（仅用于调试）：`python scripts/fetch_ffmpeg.py`，`python -m pip install -r requirements-dev.txt`，`python build_app.py` 输出到 `dist/DiscTag`；安装包用 `"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\DiscTag.iss`。
 
