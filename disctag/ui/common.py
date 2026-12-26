@@ -8,6 +8,7 @@ from ..i18n import tr
 from ..itunes import COVER_SIZES, ITUNES_REGION_CODES, itunes_region_name
 from ..settings import settings_path
 
+HEADER = "#1D1C31"
 BACKGROUND = "#F3F5FA"
 CARD = "#FFFFFF"
 INK = "#202236"
@@ -20,6 +21,9 @@ DANGER = "#B34452"
 REPOSITORY_URL = "https://github.com/pretenderlu/DiscTag"
 LATEST_RELEASE_URL = f"{REPOSITORY_URL}/releases/latest"
 COVER_EMBED_SIZES = (500, 800, 1000)
+# 封面预览：未载入时占位标签的宽高（字符数、行数），载入后的边长（逻辑像素）。
+COVER_PLACEHOLDER = (12, 5)
+COVER_PREVIEW_SIZE = 104
 SOURCE_ITUNES = "iTunes / Apple Music"
 SOURCE_DISCOGS = "Discogs"
 SOURCE_MUSICBRAINZ = "MusicBrainz"

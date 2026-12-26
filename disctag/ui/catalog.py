@@ -15,7 +15,6 @@ from .common import (
     SOURCE_ITUNES,
     SOURCE_MUSICBRAINZ,
     _region_code,
-    source_hint,
 )
 
 
@@ -293,24 +292,12 @@ class CatalogMixin:
     def _metadata_source_changed(self, _event=None) -> None:
         source = self.metadata_source_var.get()
         if source == SOURCE_DISCOGS:
-            self.region_label.pack_forget()
-            self.region_combo.pack_forget()
-            self.token_header.pack(fill="x", before=self.search_button.master)
-            self.discogs_token_entry.pack(fill="x", pady=(4, 6), before=self.search_button.master)
             self.search_button.configure(text=tr("搜索 Discogs"))
         elif source == SOURCE_MUSICBRAINZ:
-            for widget in (self.region_label, self.region_combo, self.token_header, self.discogs_token_entry):
-                widget.pack_forget()
             self.search_button.configure(text=tr("搜索 MusicBrainz"))
         else:
-            self.token_header.pack_forget()
-            self.discogs_token_entry.pack_forget()
-            self.region_label.pack(anchor="w", before=self.search_button.master)
-            self.region_combo.pack(fill="x", pady=(4, 6), before=self.search_button.master)
             self.search_button.configure(text=tr("搜索 iTunes"))
-        hint_label = getattr(self, "region_hint_label", None)
-        if hint_label is not None:
-            hint_label.configure(text=source_hint(source))
+        self._update_source_fields()
         if _event is not None:
             self._invalidate_metadata_requests()
             self.results = []

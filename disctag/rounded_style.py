@@ -32,6 +32,12 @@ def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
     accent_active = rounded_image("#5140C8", "#5140C8")
     accent_pressed = rounded_image("#4535B4", "#4535B4")
     accent_disabled = rounded_image("#C8C3EA", "#C8C3EA")
+    # 标题栏上的按钮：圆角外侧填标题栏底色。
+    header = "#1D1C31"
+    header_button = rounded_image("#34325A", "#34325A", corner=header)
+    header_button_active = rounded_image("#403E6B", "#403E6B", corner=header)
+    header_button_pressed = rounded_image("#2A2848", "#2A2848", corner=header)
+    header_button_disabled = rounded_image("#2A2840", "#2A2840", corner=header)
     field = rounded_image("#F8F9FC", "#DCE0EB")
     field_focus = rounded_image("#FFFFFF", "#6857E5")
     field_disabled = rounded_image("#F5F6F9", "#E3E6EF")
@@ -55,6 +61,18 @@ def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
         ("pressed", accent_pressed),
         ("active", accent_active),
         ("disabled", accent_disabled),
+        border=border,
+        sticky="nsew",
+        width=minimum,
+        height=minimum,
+    )
+    style.element_create(
+        "DiscTagHeader.Button.border",
+        "image",
+        header_button,
+        ("pressed", header_button_pressed),
+        ("active", header_button_active),
+        ("disabled", header_button_disabled),
         border=border,
         sticky="nsew",
         width=minimum,
@@ -92,6 +110,7 @@ def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
     style.layout("TButton", button_layout("DiscTag.Button.border"))
     style.layout("Accent.TButton", button_layout("DiscTagAccent.Button.border"))
     style.layout("Convert.TButton", button_layout("DiscTagAccent.Button.border"))
+    style.layout("Header.TButton", button_layout("DiscTagHeader.Button.border"))
     style.layout(
         "TEntry",
         [

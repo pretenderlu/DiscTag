@@ -40,7 +40,7 @@ from .ui.queue_window import QueueWindow
 from .ui.theme import ThemeMixin
 from .ui.tracks import TracksMixin
 from .ui.updates import UpdateMixin
-from .windowing import apply_native_window_style, configure_native_window
+from .windowing import apply_native_window_style, configure_native_window, plan_window, work_area
 
 
 class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksMixin, CatalogMixin, CoverMixin, ProcessingMixin, UpdateMixin):
@@ -176,16 +176,9 @@ class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksM
                 pass
 
     def _configure_window(self) -> None:
-        screen_width = self.root.winfo_screenwidth()
-        screen_height = self.root.winfo_screenheight()
-        minimum_width = min(self._px(1179), int(screen_width * 0.96))
-        minimum_height = min(self._px(880), int(screen_height * 0.94))
-        width = max(minimum_width, min(self._px(1440), int(screen_width * 0.92)))
-        height = max(minimum_height, min(self._px(1100), int(screen_height * 0.92)))
-        self.root.minsize(minimum_width, minimum_height)
-        x = max(0, (screen_width - width) // 2)
-        y = max(0, (screen_height - height) // 2)
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        plan = plan_window(*work_area(self.root), self.ui_scale)
+        self.root.minsize(plan.minimum_width, plan.minimum_height)
+        self.root.geometry(f"{plan.width}x{plan.height}+{plan.x}+{plan.y}")
 
     def _px(self, value: float) -> int:
         return max(1, round(value * self.ui_scale))

@@ -1,4 +1,4 @@
-"""Dispatches the customizable keyboard shortcuts and keeps the track-table hint in sync."""
+"""Dispatches the customizable keyboard shortcuts and builds the track-table hint."""
 from __future__ import annotations
 
 from .. import shortcuts
@@ -10,9 +10,6 @@ class KeyboardMixin:
     def _apply_shortcuts(self) -> None:
         self._shortcut_lookup = {spec: action_id for action_id, spec in self.shortcut_map.items() if spec}
         self._shortcut_scopes = {action.id: action.scope for action in shortcuts.actions()}
-        label = getattr(self, "track_hint_label", None)
-        if label is not None:
-            label.configure(text=self._track_hint_text())
 
     def _shortcut_action(self, event, scope: str) -> str | None:
         spec = shortcuts.from_event(event.keysym, event.state)

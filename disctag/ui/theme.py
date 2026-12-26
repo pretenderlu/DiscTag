@@ -26,8 +26,9 @@ class ThemeMixin:
         style.configure("TLabel", background=BACKGROUND, foreground=INK, font=(self.ui_font, 11))
         style.configure("Card.TLabel", background=CARD, foreground=INK, font=(self.ui_font, 11))
         style.configure("Muted.Card.TLabel", background=CARD, foreground=MUTED, font=(self.ui_font, 10))
-        style.configure("Title.Card.TLabel", background=CARD, foreground=INK, font=(self.ui_semibold, 15))
+        style.configure("Title.Card.TLabel", background=CARD, foreground=INK, font=(self.ui_semibold, 13))
         style.configure("Match.Card.TLabel", background=CARD, foreground=MUTED, font=(self.ui_font, 10))
+        style.configure("Info.Card.TLabel", background=CARD, foreground=ACCENT, font=(self.ui_font, 12))
         style.configure(
             "TEntry",
             fieldbackground="#F8F9FC",
@@ -35,7 +36,7 @@ class ThemeMixin:
             bordercolor="#DCE0EB",
             lightcolor="#DCE0EB",
             darkcolor="#DCE0EB",
-            padding=self._px(9),
+            padding=self._px(5),
         )
         style.map("TEntry", bordercolor=[("focus", ACCENT)], fieldbackground=[("focus", CARD)])
         style.configure(
@@ -49,7 +50,7 @@ class ThemeMixin:
             arrowcolor=ACCENT,
             arrowsize=self._px(13),
             relief="flat",
-            padding=(self._px(10), self._px(11)),
+            padding=(self._px(10), self._px(6)),
         )
         style.map(
             "TCombobox",
@@ -68,7 +69,7 @@ class ThemeMixin:
         style.configure(
             "TButton",
             font=(self.ui_font, 10),
-            padding=(self._px(10), self._px(10)),
+            padding=(self._px(10), self._px(5)),
             borderwidth=0,
             relief="flat",
             background="#EEF0F6",
@@ -87,7 +88,7 @@ class ThemeMixin:
                 background=ACCENT,
                 foreground="#FFFFFF",
                 font=(self.ui_semibold, 10),
-                padding=(self._px(10), self._px(10)),
+                padding=(self._px(10), self._px(5)),
                 borderwidth=0,
                 relief="flat",
             )
@@ -101,7 +102,7 @@ class ThemeMixin:
             background=CARD,
             fieldbackground=CARD,
             foreground=INK,
-            rowheight=self._px(36),
+            rowheight=self._px(30),
             borderwidth=0,
             relief="flat",
             font=(self.ui_font, 10),
@@ -111,7 +112,7 @@ class ThemeMixin:
             background="#F5F6FA",
             foreground=MUTED,
             font=(self.ui_semibold, 10),
-            padding=(self._px(7), self._px(9)),
+            padding=(self._px(7), self._px(5)),
             borderwidth=0,
             relief="flat",
         )
@@ -153,6 +154,15 @@ class ThemeMixin:
             arrowsize=self._px(12),
         )
         style.map("Vertical.TScrollbar", background=[("active", "#AEB5C8"), ("pressed", "#979FB5")])
+        style.configure(
+            "Header.TButton",
+            foreground="#FFFFFF",
+            font=(self.ui_font, 10),
+            padding=(self._px(12), self._px(3)),
+            borderwidth=0,
+            relief="flat",
+        )
+        style.map("Header.TButton", foreground=[("disabled", "#8A87A8")])
         self.rounded_style_images = apply_rounded_styles(self.root, style, self.ui_scale)
 
     def _load_icon(self) -> None:
@@ -162,5 +172,5 @@ class ThemeMixin:
         image = Image.open(icon_path).convert("RGBA")
         self.icon_image = ImageTk.PhotoImage(image.resize((256, 256), Image.Resampling.LANCZOS))
         self.root.iconphoto(True, self.icon_image)
-        header_size = self._px(62)
+        header_size = self._px(34)
         self.header_icon = ImageTk.PhotoImage(image.resize((header_size, header_size), Image.Resampling.LANCZOS))

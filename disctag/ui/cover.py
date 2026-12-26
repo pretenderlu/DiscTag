@@ -8,6 +8,8 @@ from PIL import Image, ImageOps, ImageTk
 
 from ..i18n import tr
 from .common import (
+    COVER_PLACEHOLDER,
+    COVER_PREVIEW_SIZE,
     _cover_embed_value,
 )
 
@@ -77,7 +79,7 @@ class CoverMixin:
     def _show_cover(self, data: bytes) -> None:
         image = Image.open(io.BytesIO(data)).convert("RGB")
         self.cover_info_var.set(tr("实际 {0}×{1}", image.width, image.height))
-        size = self._px(164)
+        size = self._px(COVER_PREVIEW_SIZE)
         image = ImageOps.contain(image, (size, size), Image.Resampling.LANCZOS)
         self.cover_preview = ImageTk.PhotoImage(image)
         self.cover_label.configure(image=self.cover_preview, text="", width=size, height=size)
@@ -86,4 +88,5 @@ class CoverMixin:
         self.cover_preview = None
         self.cover_is_local = False
         self.cover_info_var.set("")
-        self.cover_label.configure(image="", text=tr("专辑封面"), width=20, height=8)
+        width, height = COVER_PLACEHOLDER
+        self.cover_label.configure(image="", text=tr("专辑封面"), width=width, height=height)

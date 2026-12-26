@@ -45,7 +45,7 @@ class AppTests(unittest.TestCase):
         a.quality_var = Variable("320 kbps")
         a.cover_size_var = Variable("1200 × 1200")
         a.cover_embed_var = Variable("同 cover.jpg")
-        for name in ("root", "search_button", "region_label", "region_combo", "token_header",
+        for name in ("root", "search_button", "region_combo",
                      "discogs_token_entry", "results_tree", "convert_button", "clear_button",
                      "progress", "preview", "cover_label", "album_entry", "enqueue_button", "quality_combo"):
             setattr(a, name, Mock())
@@ -176,6 +176,24 @@ class AppTests(unittest.TestCase):
             failed(RuntimeError("old request"))
         self.assertFalse(a.results)
         error.assert_not_called()
+
+    def test_source_switch_shows_matching_fields(self):
+        a = self.app
+        token, region = Mock(), Mock()
+        a.source_fields = {"Discogs": (token,), "iTunes / Apple Music": (region,)}
+        for source, shown, hidden in (("Discogs", token, region), ("MusicBrainz", None, None),
+                                      ("iTunes / Apple Music", region, token), ("unknown", region, token)):
+            with self.subTest(source=source):
+                token.reset_mock()
+                region.reset_mock()
+                a.metadata_source_var.set(source)
+                a._metadata_source_changed()
+                if shown is None:
+                    token.grid_remove.assert_called_once()
+                    region.grid_remove.assert_called_once()
+                else:
+                    shown.grid.assert_called_once()
+                    hidden.grid_remove.assert_called_once()
 
     def test_source_switch_does_not_enable_search_while_busy(self):
         self.app.updating = True
@@ -974,13 +992,12 @@ class AppTests(unittest.TestCase):
 
         a = self.app
         a._save_settings = Mock()
-        a.track_hint_label = Mock()
         a._set_shortcut("edit_track", "F2")
-        self.assertIn("F2", a.track_hint_label.configure.call_args.kwargs["text"])
+        self.assertIn("F2", a._track_hint_text())
         self.assertEqual(shortcuts.overrides(a.shortcut_map)["edit_track"], "F2")
         a._save_settings.assert_called_once()
         a._set_shortcut("edit_track", "")
-        self.assertIn("双击", a.track_hint_label.configure.call_args.kwargs["text"])
+        self.assertIn("双击", a._track_hint_text())
 
     def update_info(self, notes=""):
         from disctag.updates import UpdateInfo
