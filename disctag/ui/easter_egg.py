@@ -10,7 +10,9 @@ from PIL import Image, ImageTk
 from ..fireworks import Fireworks
 from ..i18n import tr
 from .common import (
+    CARD,
     _resource_path,
+    style_dialog,
 )
 
 
@@ -41,7 +43,9 @@ class EasterEggMixin:
         dialog = tk.Toplevel(self.root)
         self.easter_egg_dialog = dialog
         dialog.title(tr("DiscTag · 水友驱动开发"))
-        dialog.configure(bg="#F5F0E7")
+        # 按钮下方用卡片底色，与按钮圆角外侧的颜色一致。
+        dialog.configure(bg=CARD)
+        style_dialog(dialog)
         dialog.resizable(False, False)
         dialog.transient(self.root)
         if self.icon_image:
@@ -53,7 +57,7 @@ class EasterEggMixin:
         self.fireworks = Fireworks(canvas, width, height, self.ui_scale)
         self.fireworks.start()
         canvas.bind("<Button-1>", lambda event: self.fireworks.burst(event.x, event.y))
-        button_frame = tk.Frame(dialog, bg="#F5F0E7")
+        button_frame = tk.Frame(dialog, bg=CARD)
         button_frame.pack(fill="x")
         close_button = ttk.Button(button_frame, text=tr("好耶，继续整理音乐"), style="Accent.TButton", command=self._close_easter_egg)
         close_button.pack(pady=self._px(9))

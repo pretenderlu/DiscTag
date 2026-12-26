@@ -10,6 +10,7 @@
 - 曲库客户端：`itunes`、`apple_music_web`、`discogs`、`musicbrainz`，公共的评分与封面下载在 `catalog_common`。
 - 界面：`app.py` 的 `DiscTagApp` 只负责启动、线程调度（`_run_async` / `_post`，后台线程不得直接调用 Tk）、设置与退出；具体功能按职责拆成 `disctag/ui/` 下的 mixin：`layout`、`theme`、`catalog`、`cover`、`tracks`、`processing`、`updates`、`easter_egg`，共享常量与辅助函数在 `ui/common.py`。
 - 界面文字一律以中文原文写成 `tr("中文 {0}", 值)`，英文译文在 `disctag/locales/en.py`。新增或修改文案时同步更新译文；`tests/test_i18n.py` 会检查缺失、多余和占位符不一致。不要在模块级（导入时）调用 `tr()`，需要本地化的常量写成函数（如 `status_label`、`itunes_region_name`、`source_hint`）。语言在 `main.py` 导入界面模块之前确定，切换后需重启。
+- 界面颜色一律来自 `disctag/ui/palette.py` 的 `Palette`（浅色 `LIGHT`、深色 `DARK`，按用途命名），界面模块通过 `ui/common.py` 的 `COLORS` 使用，不要直接写 `#RRGGBB`；新增颜色时两套调色板都要补上。`tests/test_palette.py` 会检查文字对比度和硬编码颜色（烟花与彩蛋插画底色除外）。外观与语言一样在 `main.py` 导入界面模块之前确定（`appearance.resolve`，可用环境变量 `DISCTAG_APPEARANCE=light/dark` 覆盖系统设置），切换后需重启。
 - 测试中 mock 界面模块时，patch 目标要指向实际使用该名称的模块，例如 `disctag.ui.processing.convert_album`。
 
 ## 版本号

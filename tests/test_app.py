@@ -1227,6 +1227,66 @@ class AppTests(unittest.TestCase):
         a._save_settings.assert_called_once()
         a._restart.assert_called_once()
 
+    def appearance_app(self, setting="auto"):
+        a = self.app
+        a.appearance_setting = setting
+        a.appearance_var = Variable(setting)
+        a._save_settings = Mock()
+        a._restart = Mock()
+        return a
+
+    def test_appearance_change_that_keeps_the_colours_saves_without_restart(self):
+        a = self.appearance_app("auto")
+        with patch("disctag.app.appearance.appearance", return_value="light"), \
+                patch("tkinter.messagebox.askyesno") as ask:
+            a._set_appearance("light")
+        self.assertEqual(a.appearance_setting, "light")
+        a._save_settings.assert_called_once()
+        ask.assert_not_called()
+        a._restart.assert_not_called()
+
+    def test_appearance_change_restarts_after_confirmation(self):
+        a = self.appearance_app("auto")
+        with patch("disctag.app.appearance.appearance", return_value="light"), \
+                patch("tkinter.messagebox.askyesno", return_value=True) as ask:
+            a._set_appearance("dark")
+        self.assertIn("深色", ask.call_args.args[1])
+        self.assertEqual(a.appearance_setting, "dark")
+        a._save_settings.assert_called_once()
+        a._restart.assert_called_once()
+
+    def test_declined_appearance_change_restores_the_menu(self):
+        a = self.appearance_app("light")
+        a.appearance_var.set("dark")
+        with patch("disctag.app.appearance.appearance", return_value="light"), \
+                patch("tkinter.messagebox.askyesno", return_value=False):
+            a._set_appearance("dark")
+        self.assertEqual((a.appearance_setting, a.appearance_var.get()), ("light", "light"))
+        a._save_settings.assert_not_called()
+        a._restart.assert_not_called()
+
+    def test_appearance_change_blocked_while_processing(self):
+        a = self.appearance_app("light")
+        a.appearance_var.set("dark")
+        a.converting = True
+        with patch("disctag.app.appearance.appearance", return_value="light"), \
+                patch("tkinter.messagebox.askyesno") as ask:
+            a._set_appearance("dark")
+        self.assertEqual(a.notice.show.call_args.args[0], "无法切换外观")
+        self.assertEqual(a.appearance_var.get(), "light")
+        ask.assert_not_called()
+        a._restart.assert_not_called()
+
+    def test_appearance_is_saved_in_settings(self):
+        a = self.app
+        a.appearance_setting = "dark"
+        a.cover_size_var.set("1200 × 1200")
+        a._cover_size_value = Mock(return_value=1200)
+        with patch("disctag.app._settings_path", return_value=self.root / "settings.json"):
+            a._save_settings()
+        import json
+        self.assertEqual(json.loads((self.root / "settings.json").read_text(encoding="utf-8"))["appearance"], "dark")
+
     def key(self, keysym, state=0):
         return Mock(keysym=keysym, state=state)
 

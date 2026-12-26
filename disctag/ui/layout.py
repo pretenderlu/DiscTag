@@ -12,9 +12,9 @@ from ..rounded_panel import RoundedPanel
 from ..trash import trash_name
 from .common import (
     ACCENT,
-    ACCENT_DARK,
     BACKGROUND,
     CARD,
+    COLORS,
     COVER_PLACEHOLDER,
     HEADER,
     MUTED,
@@ -25,6 +25,7 @@ from .common import (
     _cover_size_labels,
     _region_label,
     _region_labels,
+    popup_menu,
     source_hint,
 )
 from .notice import NoticeBar
@@ -91,7 +92,7 @@ class LayoutMixin:
         )
         self.metadata_source_combo.bind("<<ComboboxSelected>>", self._metadata_source_changed)
         token_label = ttk.Label(form, text=tr("Discogs 令牌"), style="Card.TLabel")
-        token_link = ttk.Label(form, text=tr("申请令牌"), style="Card.TLabel", foreground=ACCENT, cursor="hand2")
+        token_link = ttk.Label(form, text=tr("申请令牌"), style="Card.TLabel", foreground=COLORS.link, cursor="hand2")
         token_link.bind("<Button-1>", lambda _event: webbrowser.open("https://www.discogs.com/settings/developers", new=2))
         token_link.bind("<Enter>", lambda _event: token_link.configure(font=(self.ui_font, 10, "underline")))
         token_link.bind("<Leave>", lambda _event: token_link.configure(font=(self.ui_font, 10)))
@@ -142,7 +143,7 @@ class LayoutMixin:
             height=self._px(140),
             radius=self._px(7),
             inset=self._px(8),
-            outline="#DCE0EB",
+            outline=COLORS.border,
             parent_background=CARD,
         )
         results_frame = results_panel.content
@@ -166,7 +167,7 @@ class LayoutMixin:
         cover_column = ttk.Frame(album_top, style="Card.TFrame")
         cover_column.pack(side="left", padx=(0, self._px(18)))
         width, height = COVER_PLACEHOLDER
-        self.cover_label = tk.Label(cover_column, text=tr("专辑封面"), width=width, height=height, bg="#F0F1F6", fg=MUTED, font=(self.cjk_font, 11))
+        self.cover_label = tk.Label(cover_column, text=tr("专辑封面"), width=width, height=height, bg=COLORS.placeholder, fg=MUTED, font=(self.cjk_font, 11))
         self.cover_label.pack()
         ttk.Label(cover_column, textvariable=self.cover_info_var, style="Muted.Card.TLabel").pack(pady=(2, 0))
         details = ttk.Frame(album_top, style="Card.TFrame")
@@ -228,7 +229,7 @@ class LayoutMixin:
             padding=self._px(3),
             radius=self._px(7),
             inset=self._px(8),
-            outline="#DCE0EB",
+            outline=COLORS.border,
             parent_background=CARD,
         )
         tracks_frame = tracks_panel.content
@@ -245,10 +246,10 @@ class LayoutMixin:
         self.tracks_tree.column("artist", width=self._px(125))
         self.tracks_tree.column("duration", width=self._px(58), anchor="center", stretch=False)
         self.tracks_tree.column("status", width=self._px(96), anchor="w", stretch=False)
-        self.tracks_tree.tag_configure("playing", background="#EAE6FF", foreground=ACCENT_DARK)
-        self.tracks_tree.tag_configure("manual", background="#F0EBFF", foreground=ACCENT_DARK)
-        self.tracks_tree.tag_configure("auto-manual", background="#FFF0D9", foreground="#8B5100")
-        self.tracks_tree.tag_configure("duration-warning", background="#FFF3DF")
+        self.tracks_tree.tag_configure("playing", background=COLORS.selection, foreground=COLORS.accent_text)
+        self.tracks_tree.tag_configure("manual", background=COLORS.manual_row, foreground=COLORS.accent_text)
+        self.tracks_tree.tag_configure("auto-manual", background=COLORS.warning_row, foreground=COLORS.warning_text)
+        self.tracks_tree.tag_configure("duration-warning", background=COLORS.mismatch_row)
         track_scroll = ttk.Scrollbar(
             tracks_frame, orient="vertical", command=lambda *args: (self._finish_cell_edit(), self.tracks_tree.yview(*args))
         )
@@ -315,7 +316,7 @@ class LayoutMixin:
             version_frame,
             text=f"GitHub  ·  v{__version__}",
             bg=BACKGROUND,
-            fg=ACCENT,
+            fg=COLORS.link,
             font=(self.ui_font, 10),
             cursor="hand2",
             padx=0,
@@ -325,7 +326,7 @@ class LayoutMixin:
             version_frame,
             text="English" if i18n.language() == "zh" else "中文",
             bg=BACKGROUND,
-            fg=ACCENT,
+            fg=COLORS.link,
             font=(self.ui_font, 10),
             cursor="hand2",
             padx=0,
@@ -336,7 +337,7 @@ class LayoutMixin:
             version_frame,
             text=tr("快捷键"),
             bg=BACKGROUND,
-            fg=ACCENT,
+            fg=COLORS.link,
             font=(self.ui_font, 10),
             cursor="hand2",
             padx=0,
@@ -344,13 +345,36 @@ class LayoutMixin:
         )
         self.shortcut_link.pack(side="left", padx=(0, self._px(14)), before=self.language_link)
         self.shortcut_link.bind("<Button-1>", lambda _event: self._show_shortcuts())
+        self.appearance_link = tk.Label(
+            version_frame,
+            text=tr("外观"),
+            bg=BACKGROUND,
+            fg=COLORS.link,
+            font=(self.ui_font, 10),
+            cursor="hand2",
+            padx=0,
+            pady=self._px(3),
+        )
+        self.appearance_link.pack(side="left", padx=(0, self._px(14)), before=self.language_link)
+        self.appearance_var = tk.StringVar(value=self.appearance_setting)
+        self.appearance_menu = popup_menu(self.root)
+        for setting, label in (("auto", tr("跟随系统")), ("light", tr("浅色")), ("dark", tr("深色"))):
+            self.appearance_menu.add_radiobutton(
+                label=label,
+                value=setting,
+                variable=self.appearance_var,
+                command=lambda: self._set_appearance(self.appearance_var.get()),
+            )
+        self.appearance_link.bind(
+            "<Button-1>", lambda event: self.appearance_menu.tk_popup(event.x_root, event.y_root)
+        )
         self.language_link.bind("<Button-1>", lambda _event: self._switch_language())
         self.github_link.pack(side="left")
         self.update_dot = tk.Label(
             version_frame,
             text="●",
             bg=BACKGROUND,
-            fg="#1A9B72",
+            fg=COLORS.update_dot,
             font=(self.ui_font, 9),
             cursor="hand2",
             padx=0,
@@ -369,13 +393,13 @@ class LayoutMixin:
             self.header_icon_label = tk.Label(header_content, image=self.header_icon, bg=HEADER)
             self.header_icon_label.pack(side="left", padx=(0, self._px(10)))
             self.header_icon_label.bind("<Button-1>", self._icon_clicked)
-        tk.Label(header_content, text="DiscTag", bg=HEADER, fg="#FFFFFF", font=(self.ui_semibold, 16)).pack(side="left")
+        tk.Label(header_content, text="DiscTag", bg=HEADER, fg=COLORS.header_text, font=(self.ui_semibold, 16)).pack(side="left")
         # 先于导入按钮和来源放置：窗口变窄时格式说明保持完整，被截断的是来源路径。
         tk.Label(
             header_content,
             text="WAV / FLAC / APE / CUE  →  WAV / FLAC / MP3",
             bg=HEADER,
-            fg="#BDB5FF",
+            fg=COLORS.header_accent,
             font=(self.ui_semibold, 10),
         ).pack(side="right")
         ttk.Button(header_content, text=tr("选择音轨文件夹"), style="Header.TButton", command=self._import_wav).pack(
@@ -385,7 +409,7 @@ class LayoutMixin:
             header_content,
             textvariable=self.source_var,
             bg=HEADER,
-            fg="#BAB8D0",
+            fg=COLORS.header_muted,
             font=(self.ui_font, 10),
             anchor="w",
         )

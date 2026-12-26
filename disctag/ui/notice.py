@@ -4,14 +4,14 @@ from __future__ import annotations
 import tkinter as tk
 
 from ..i18n import tr
-from .common import ACCENT_DARK, DANGER, INK, SUCCESS
+from .common import COLORS, DANGER, INK, MUTED, SUCCESS
 
 # 背景色、图标颜色、图标；警告与错误都要用户留意，用颜色区分轻重。
 STYLES = {
-    "info": ("#EEEBFF", ACCENT_DARK, "ⓘ"),
-    "success": ("#E3F4EC", SUCCESS, "✓"),
-    "warning": ("#FFF3DF", "#8B5100", "⚠"),
-    "error": ("#FCE8EA", DANGER, "⚠"),
+    "info": (COLORS.notice_info, COLORS.accent_text, "ⓘ"),
+    "success": (COLORS.notice_success, SUCCESS, "✓"),
+    "warning": (COLORS.notice_warning, COLORS.warning_text, "⚠"),
+    "error": (COLORS.notice_error, DANGER, "⚠"),
 }
 # 自动收起的时间（毫秒）；错误一直显示，直到用户关闭或出现下一条提示。
 TIMEOUTS = {"info": 6000, "success": 8000, "warning": 12000, "error": None}
@@ -24,11 +24,11 @@ class NoticeBar:
         self.frame = tk.Frame(parent, padx=padding[0], pady=padding[1])
         self.icon = tk.Label(self.frame, font=bold_font)
         self.icon.pack(side="left", anchor="n", padx=(0, padding[0]))
-        self.close = tk.Label(self.frame, text="✕", font=font, cursor="hand2", fg="#73778C")
+        self.close = tk.Label(self.frame, text="✕", font=font, cursor="hand2", fg=MUTED)
         self.close.pack(side="right", anchor="n", padx=(padding[0], 0))
         self.close.bind("<Button-1>", lambda _event: self.hide())
         # 提示右侧的操作链接，如“打开目录”“查看队列”。
-        self.action = tk.Label(self.frame, font=bold_font, cursor="hand2", fg=ACCENT_DARK)
+        self.action = tk.Label(self.frame, font=bold_font, cursor="hand2", fg=COLORS.accent_text)
         self.action.bind("<Button-1>", lambda _event: self._run_action())
         self.action.bind("<Enter>", lambda _event: self.action.configure(font=(*bold_font, "underline")))
         self.action.bind("<Leave>", lambda _event: self.action.configure(font=bold_font))

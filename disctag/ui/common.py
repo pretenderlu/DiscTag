@@ -2,22 +2,27 @@
 from __future__ import annotations
 
 import sys
+import tkinter as tk
 from pathlib import Path
 
+from .. import appearance
 from ..i18n import tr
 from ..itunes import COVER_SIZES, ITUNES_REGION_CODES, itunes_region_name
 from ..settings import settings_path
+from ..windowing import configure_native_window
+from . import palette
 
-HEADER = "#1D1C31"
-BACKGROUND = "#F3F5FA"
-CARD = "#FFFFFF"
-INK = "#202236"
-MUTED = "#73778C"
-ACCENT = "#6857E5"
-ACCENT_DARK = "#5140C8"
-BORDER = "#E3E6EF"
-SUCCESS = "#167A5B"
-DANGER = "#B34452"
+# 当前外观的调色板（见 palette.py）。外观在导入界面模块之前确定，这里在导入时取一次即可。
+COLORS = palette.current()
+# 最常用的几种颜色另有简短的名字。
+HEADER = COLORS.header
+BACKGROUND = COLORS.background
+CARD = COLORS.card
+INK = COLORS.ink
+MUTED = COLORS.muted
+ACCENT = COLORS.accent
+SUCCESS = COLORS.success
+DANGER = COLORS.danger
 REPOSITORY_URL = "https://github.com/pretenderlu/DiscTag"
 LATEST_RELEASE_URL = f"{REPOSITORY_URL}/releases/latest"
 COVER_EMBED_SIZES = (500, 800, 1000)
@@ -38,6 +43,26 @@ def source_hint(source: str) -> str:
     }
     return hints.get(source, "")
 
+
+def popup_menu(parent) -> tk.Menu:
+    """A popup menu in the palette's colours (Windows draws them; macOS keeps its native menus)."""
+    return tk.Menu(
+        parent,
+        tearoff=0,
+        background=COLORS.card,
+        foreground=COLORS.ink,
+        activebackground=COLORS.selection,
+        activeforeground=COLORS.ink,
+        disabledforeground=COLORS.disabled_text,
+        selectcolor=COLORS.ink,
+    )
+
+
+def style_dialog(window) -> None:
+    """Gives a dialog the main window's dark title bar under the dark appearance (Windows 11), so it does not flash
+    a white title bar over a dark window."""
+    if appearance.appearance() == "dark":
+        configure_native_window(window, HEADER)
 
 
 def _resource_path(relative: str) -> Path:

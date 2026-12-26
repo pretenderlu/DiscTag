@@ -13,9 +13,10 @@ from .. import __version__
 from ..i18n import tr
 from ..updates import check_for_updates, download_update
 from .common import (
-    ACCENT,
     CARD,
+    COLORS,
     INK,
+    style_dialog,
 )
 
 
@@ -69,6 +70,7 @@ class UpdateMixin:
         self.update_dialog = dialog
         dialog.title(tr("自动更新"))
         dialog.configure(bg=CARD)
+        style_dialog(dialog)
         dialog.resizable(False, False)
         dialog.transient(self.root)
         dialog.grab_set()
@@ -84,11 +86,12 @@ class UpdateMixin:
                 height=8,
                 width=52,
                 font=(self.cjk_font, 10),
-                bg="#F8F9FC",
+                bg=COLORS.field,
                 fg=INK,
+                insertbackground=INK,
                 relief="flat",
                 highlightthickness=1,
-                highlightbackground="#DCE0EB",
+                highlightbackground=COLORS.border,
                 padx=self._px(10),
                 pady=self._px(8),
             )
@@ -102,7 +105,7 @@ class UpdateMixin:
             frame,
             text=tr("查看发布页并手动下载"),
             style="Card.TLabel",
-            foreground=ACCENT,
+            foreground=COLORS.link,
             cursor="hand2",
         )
         release_link.pack(anchor="w", pady=(self._px(14), 0))

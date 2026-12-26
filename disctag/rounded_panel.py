@@ -33,11 +33,18 @@ class RoundedPanel(tk.Canvas):
         height=None,
         radius=10,
         inset=None,
-        fill="#FFFFFF",
-        outline="#FFFFFF",
-        parent_background="#F3F5FA",
+        fill=None,
+        outline=None,
+        parent_background=None,
         fit_height=False,
     ):
+        # 默认为当前外观下放在窗口底色上的白色（深色外观下为深灰）卡片。
+        from .ui.palette import current
+
+        colors = current()
+        fill = fill or colors.card
+        outline = outline or fill
+        parent_background = parent_background or colors.background
         super().__init__(
             parent,
             width=width or 1,

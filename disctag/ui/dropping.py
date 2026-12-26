@@ -4,7 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 
 from ..i18n import tr
-from .common import ACCENT, BACKGROUND, INK, MUTED
+from .common import ACCENT, BACKGROUND, COLORS, INK, MUTED
 
 
 def create_root() -> tk.Tk:
@@ -88,7 +88,7 @@ class DropMixin:
         width, height = canvas.winfo_width(), canvas.winfo_height()
         margin = self._px(14)
         canvas.create_rectangle(
-            margin, margin, width - margin, height - margin, outline=ACCENT, width=self._px(2), dash=(8, 6), fill="#F7F5FF",
+            margin, margin, width - margin, height - margin, outline=ACCENT, width=self._px(2), dash=(8, 6), fill=COLORS.drop_fill,
         )
         canvas.create_text(width / 2, height / 2 - self._px(14), text=tr("松开鼠标即可导入"), fill=INK,
                            font=(self.ui_semibold, 16))

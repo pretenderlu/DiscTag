@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PIL import Image, ImageDraw, ImageTk
 
+if TYPE_CHECKING:
+    from .ui.palette import Palette
 
-def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
+
+def apply_rounded_styles(root, style, scale: float, colors: Palette) -> list[ImageTk.PhotoImage]:
     images: list[ImageTk.PhotoImage] = []
     size = max(96, round(96 * scale))
     minimum = max(16, round(16 * scale))
     border = max(6, round(6 * scale))
 
-    def rounded_image(fill: str, outline: str, radius: int = 5, corner: str | None = "#FFFFFF") -> ImageTk.PhotoImage:
+    # 按钮和输入框都放在卡片上，圆角外侧填卡片底色。
+    def rounded_image(fill: str, outline: str, radius: int = 5, corner: str | None = colors.card) -> ImageTk.PhotoImage:
         background = corner if corner else (0, 0, 0, 0)
         image = Image.new("RGBA", (size, size), background)
         draw = ImageDraw.Draw(image)
@@ -24,23 +30,25 @@ def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
         images.append(photo)
         return photo
 
-    button = rounded_image("#EEF0F6", "#EEF0F6")
-    button_active = rounded_image("#E3E6F0", "#E3E6F0")
-    button_pressed = rounded_image("#D9DDE9", "#D9DDE9")
-    button_disabled = rounded_image("#F5F6F9", "#F5F6F9")
-    accent = rounded_image("#6857E5", "#6857E5")
-    accent_active = rounded_image("#5140C8", "#5140C8")
-    accent_pressed = rounded_image("#4535B4", "#4535B4")
-    accent_disabled = rounded_image("#C8C3EA", "#C8C3EA")
+    def solid(color: str, corner: str = colors.card) -> ImageTk.PhotoImage:
+        return rounded_image(color, color, corner=corner)
+
+    button = solid(colors.button)
+    button_active = solid(colors.button_hover)
+    button_pressed = solid(colors.button_pressed)
+    button_disabled = solid(colors.button_disabled)
+    accent = solid(colors.accent)
+    accent_active = solid(colors.accent_hover)
+    accent_pressed = solid(colors.accent_pressed)
+    accent_disabled = solid(colors.accent_disabled)
     # 标题栏上的按钮：圆角外侧填标题栏底色。
-    header = "#1D1C31"
-    header_button = rounded_image("#34325A", "#34325A", corner=header)
-    header_button_active = rounded_image("#403E6B", "#403E6B", corner=header)
-    header_button_pressed = rounded_image("#2A2848", "#2A2848", corner=header)
-    header_button_disabled = rounded_image("#2A2840", "#2A2840", corner=header)
-    field = rounded_image("#F8F9FC", "#DCE0EB")
-    field_focus = rounded_image("#FFFFFF", "#6857E5")
-    field_disabled = rounded_image("#F5F6F9", "#E3E6EF")
+    header_button = solid(colors.header_button, corner=colors.header)
+    header_button_active = solid(colors.header_button_hover, corner=colors.header)
+    header_button_pressed = solid(colors.header_button_pressed, corner=colors.header)
+    header_button_disabled = solid(colors.header_button_disabled, corner=colors.header)
+    field = rounded_image(colors.field, colors.border)
+    field_focus = rounded_image(colors.field_focus, colors.accent)
+    field_disabled = rounded_image(colors.field_disabled, colors.disabled_border)
 
     style.element_create(
         "DiscTag.Button.border",
@@ -152,11 +160,11 @@ def apply_rounded_styles(root, style, scale: float) -> list[ImageTk.PhotoImage]:
         [("Treeview.padding", {"sticky": "nswe", "children": [("Treeview.treearea", {"sticky": "nswe"})]})],
     )
     style.configure("TButton", anchor="center")
-    style.configure("TEntry", borderwidth=0, relief="flat", background="#FFFFFF")
+    style.configure("TEntry", borderwidth=0, relief="flat", background=colors.card)
     style.configure(
         "TCombobox",
         borderwidth=0,
-        lightcolor="#F8F9FC",
-        darkcolor="#F8F9FC",
+        lightcolor=colors.field,
+        darkcolor=colors.field,
     )
     return images

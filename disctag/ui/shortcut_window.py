@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from .. import shortcuts
 from ..i18n import tr
+from .common import CARD, DANGER, style_dialog
 
 if TYPE_CHECKING:
     from ..app import DiscTagApp
@@ -25,7 +26,8 @@ class ShortcutWindow:
         self.window = tk.Toplevel(app.root)
         self.window.title(tr("快捷键"))
         self.window.transient(app.root)
-        self.window.configure(bg="#FFFFFF")
+        self.window.configure(bg=CARD)
+        style_dialog(self.window)
         self.window.minsize(px(560), px(380))
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.bind("<Escape>", lambda _event: self.close())
@@ -149,14 +151,15 @@ class CaptureDialog:
         self.window = tk.Toplevel(owner.window)
         self.window.title(tr("修改快捷键"))
         self.window.transient(owner.window)
-        self.window.configure(bg="#FFFFFF")
+        self.window.configure(bg=CARD)
+        style_dialog(self.window)
         self.window.resizable(False, False)
         frame = ttk.Frame(self.window, style="Card.TFrame", padding=px(20))
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text=action.label, style="Title.Card.TLabel").pack(anchor="w")
         ttk.Label(frame, text=tr("请按下新的快捷键，按 Esc 取消。"), style="Card.TLabel").pack(anchor="w", pady=(px(8), 0))
         self.error_var = tk.StringVar()
-        ttk.Label(frame, textvariable=self.error_var, style="Muted.Card.TLabel", foreground="#B34452",
+        ttk.Label(frame, textvariable=self.error_var, style="Muted.Card.TLabel", foreground=DANGER,
                   wraplength=px(360), justify="left").pack(anchor="w", pady=(px(6), 0))
         self.window.bind("<KeyPress>", self._on_key)
         self.window.update_idletasks()

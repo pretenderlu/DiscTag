@@ -11,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-from . import i18n, shortcuts
+from . import appearance, i18n, shortcuts
 from .discogs import DiscogsClient
 from .editing import EditHistory
 from .i18n import tr
@@ -26,6 +26,7 @@ from .ui.catalog import CatalogMixin
 from .ui.common import (
     BACKGROUND,
     COVER_EMBED_SIZES,
+    HEADER,
     LATEST_RELEASE_URL,
     _cover_embed_label,
     _cover_embed_value,
@@ -63,10 +64,13 @@ class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin,
             self.ui_scale = max(1.0, pixels_per_inch / 96)
             self.root.tk.call("tk", "scaling", pixels_per_inch / 72)
         self._configure_window()
-        configure_native_window(self.root, "#1D1C31")
+        configure_native_window(self.root, HEADER)
         self.root.configure(bg=BACKGROUND)
         self.settings = self._load_settings()
         self.language_setting = self.settings.get("language", "auto")
+        self.appearance_setting = self.settings.get("appearance", "auto")
+        if self.appearance_setting not in appearance.SETTINGS:
+            self.appearance_setting = "auto"
         self.shortcut_map = shortcuts.load(self.settings.get("shortcuts"))
         self.shortcut_window = None
         self._apply_shortcuts()
@@ -155,7 +159,7 @@ class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin,
     def _reveal(self) -> None:
         self.root.update()
         try:
-            apply_native_window_style(self.root, "#1D1C31")
+            apply_native_window_style(self.root, HEADER)
         except (OSError, AttributeError):
             pass
         self.root.update_idletasks()
@@ -246,10 +250,16 @@ class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin,
         self._save_settings()
         self.root.destroy()
 
+    def _restart_blocked(self, title: str, message: str) -> bool:
+        """Restarting would lose a running conversion, an update download or the pending queue."""
+        if self.converting or self.updating or self.job_queue.pending_count():
+            self._notify(title, message)
+            return True
+        return False
+
     def _switch_language(self) -> None:
         target = "en" if i18n.language() == "zh" else "zh"
-        if self.converting or self.updating or self.job_queue.pending_count():
-            self._notify(tr("无法切换语言"), tr("请等待处理完成、队列清空后再切换语言。"))
+        if self._restart_blocked(tr("无法切换语言"), tr("请等待处理完成、队列清空后再切换语言。")):
             return
         # 提示用目标语言书写，方便看不懂当前界面语言的用户确认。
         prompt = "Switch DiscTag to English? DiscTag will restart." if target == "en" else "切换为中文界面？DiscTag 将重新启动。"
@@ -259,12 +269,30 @@ class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin,
         self._save_settings()
         self._restart()
 
+    def _set_appearance(self, setting: str) -> None:
+        """Saves the appearance chosen in the menu; restarts only when the colours in use would change."""
+        if setting not in appearance.SETTINGS or setting == self.appearance_setting:
+            return
+        target = appearance.resolve(setting)
+        if target != appearance.appearance():
+            prompt = tr("切换为深色外观？DiscTag 将重新启动。") if target == "dark" else tr("切换为浅色外观？DiscTag 将重新启动。")
+            if self._restart_blocked(tr("无法切换外观"), tr("请等待处理完成、队列清空后再切换外观。")) or not messagebox.askyesno(
+                tr("外观"), prompt, parent=self.root
+            ):
+                # 菜单的单选项已经选中，取消时恢复为原来的设置。
+                self.appearance_var.set(self.appearance_setting)
+                return
+        self.appearance_setting = setting
+        self._save_settings()
+        if target != appearance.appearance():
+            self._restart()
+
     def _restart(self) -> None:
         command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
         try:
             subprocess.Popen(command)
         except OSError as exc:
-            messagebox.showerror(tr("无法重新启动"), tr("语言已保存，请手动重新打开 DiscTag。\n\n{0}", exc), parent=self.root)
+            messagebox.showerror(tr("无法重新启动"), tr("设置已保存，请手动重新打开 DiscTag。\n\n{0}", exc), parent=self.root)
             return
         self.preview.stop()
         self._close_easter_egg()
@@ -285,6 +313,7 @@ class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin,
             "cover_size": self._cover_size_value(),
             "cover_embed": _cover_embed_value(self.cover_embed_var.get()),
             "language": getattr(self, "language_setting", "auto"),
+            "appearance": getattr(self, "appearance_setting", "auto"),
             "trash_sources": bool(self.trash_sources_var.get()),
             "shortcuts": shortcuts.overrides(self.shortcut_map),
         }

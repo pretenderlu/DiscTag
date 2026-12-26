@@ -8,9 +8,9 @@ from PIL import Image, ImageTk
 from ..rounded_style import apply_rounded_styles
 from .common import (
     ACCENT,
-    ACCENT_DARK,
     BACKGROUND,
     CARD,
+    COLORS,
     INK,
     MUTED,
     _resource_path,
@@ -32,24 +32,32 @@ class ThemeMixin:
         style.configure("Info.Card.TLabel", background=CARD, foreground=ACCENT, font=(self.ui_font, 12))
         style.configure(
             "TEntry",
-            fieldbackground="#F8F9FC",
+            fieldbackground=COLORS.field,
             foreground=INK,
-            bordercolor="#DCE0EB",
-            lightcolor="#DCE0EB",
-            darkcolor="#DCE0EB",
+            insertcolor=INK,
+            selectbackground=COLORS.selection,
+            selectforeground=INK,
+            bordercolor=COLORS.border,
+            lightcolor=COLORS.border,
+            darkcolor=COLORS.border,
             padding=self._px(5),
         )
-        style.map("TEntry", bordercolor=[("focus", ACCENT)], fieldbackground=[("focus", CARD)])
+        style.map(
+            "TEntry",
+            bordercolor=[("focus", ACCENT)],
+            fieldbackground=[("focus", COLORS.field_focus)],
+            foreground=[("disabled", COLORS.disabled_text)],
+        )
         # 曲目表内直接编辑时覆盖在单元格上的输入框，内边距小，才能放进一行。
         style.configure("Cell.TEntry", padding=(self._px(6), 0))
         style.configure(
             "TCombobox",
-            fieldbackground="#F8F9FC",
+            fieldbackground=COLORS.field,
             foreground=INK,
-            background="#F8F9FC",
-            bordercolor="#DCE0EB",
-            lightcolor="#DCE0EB",
-            darkcolor="#DCE0EB",
+            background=COLORS.field,
+            bordercolor=COLORS.border,
+            lightcolor=COLORS.border,
+            darkcolor=COLORS.border,
             arrowcolor=ACCENT,
             arrowsize=self._px(13),
             relief="flat",
@@ -58,15 +66,16 @@ class ThemeMixin:
         style.map(
             "TCombobox",
             bordercolor=[("focus", ACCENT)],
-            fieldbackground=[("readonly", "#F8F9FC")],
-            background=[("readonly", "#F8F9FC"), ("active", "#EEF0F6")],
-            arrowcolor=[("readonly", ACCENT), ("active", ACCENT_DARK)],
-            selectbackground=[("readonly", "#F8F9FC")],
+            fieldbackground=[("readonly", COLORS.field)],
+            background=[("readonly", COLORS.field), ("active", COLORS.button)],
+            foreground=[("disabled", COLORS.disabled_text)],
+            arrowcolor=[("disabled", COLORS.disabled_text), ("readonly", ACCENT), ("active", COLORS.accent_hover)],
+            selectbackground=[("readonly", COLORS.field)],
             selectforeground=[("readonly", INK)],
         )
         self.root.option_add("*TCombobox*Listbox.background", CARD)
         self.root.option_add("*TCombobox*Listbox.foreground", INK)
-        self.root.option_add("*TCombobox*Listbox.selectBackground", "#EAE6FF")
+        self.root.option_add("*TCombobox*Listbox.selectBackground", COLORS.selection)
         self.root.option_add("*TCombobox*Listbox.selectForeground", INK)
         self.root.option_add("*TCombobox*Listbox.font", (self.ui_font, 10))
         style.configure(
@@ -75,21 +84,21 @@ class ThemeMixin:
             padding=(self._px(10), self._px(5)),
             borderwidth=0,
             relief="flat",
-            background="#EEF0F6",
-            foreground="#34384A",
+            background=COLORS.button,
+            foreground=COLORS.button_text,
             focusthickness=1,
-            focuscolor="#C9C2FF",
+            focuscolor=COLORS.focus_ring,
         )
         style.map(
             "TButton",
-            background=[("disabled", "#F5F6F9"), ("pressed", "#D9DDE9"), ("active", "#E3E6F0")],
-            foreground=[("disabled", "#A4A8B5")],
+            background=[("disabled", COLORS.button_disabled), ("pressed", COLORS.button_pressed), ("active", COLORS.button_hover)],
+            foreground=[("disabled", COLORS.disabled_text)],
         )
         for button_style in ("Accent.TButton", "Convert.TButton"):
             style.configure(
                 button_style,
                 background=ACCENT,
-                foreground="#FFFFFF",
+                foreground=COLORS.on_accent,
                 font=(self.ui_semibold, 10),
                 padding=(self._px(10), self._px(5)),
                 borderwidth=0,
@@ -97,8 +106,8 @@ class ThemeMixin:
             )
             style.map(
                 button_style,
-                background=[("disabled", "#C8C3EA"), ("pressed", "#4535B4"), ("active", ACCENT_DARK)],
-                foreground=[("disabled", "#F2F0FA")],
+                background=[("disabled", COLORS.accent_disabled), ("pressed", COLORS.accent_pressed), ("active", COLORS.accent_hover)],
+                foreground=[("disabled", COLORS.accent_disabled_text)],
             )
         style.configure(
             "Treeview",
@@ -112,43 +121,46 @@ class ThemeMixin:
         )
         style.configure(
             "Treeview.Heading",
-            background="#F5F6FA",
+            background=COLORS.heading,
             foreground=MUTED,
             font=(self.ui_semibold, 10),
             padding=(self._px(7), self._px(5)),
             borderwidth=0,
             relief="flat",
         )
-        style.map("Treeview", background=[("selected", "#EAE6FF")], foreground=[("selected", INK)])
-        style.map("Treeview.Heading", background=[("active", "#F5F6FA")])
+        style.map("Treeview", background=[("selected", COLORS.selection)], foreground=[("selected", INK)])
+        style.map("Treeview.Heading", background=[("active", COLORS.heading)])
         for selector_style in ("TRadiobutton", "TCheckbutton"):
             style.configure(
                 selector_style,
                 background=CARD,
                 foreground=INK,
                 font=(self.ui_font, 10),
-                indicatorcolor="#F8F9FC",
-                selectcolor=ACCENT,
-                bordercolor="#C8CDDB",
+                # clam 的指示器读取这几项：底色、勾选标记，以及上下两段边框。
+                indicatorbackground=COLORS.field,
+                indicatorforeground=INK,
+                upperbordercolor=COLORS.check_border,
+                lowerbordercolor=COLORS.check_border,
                 focusthickness=0,
             )
             style.map(
                 selector_style,
-                indicatorcolor=[("active", "#EAE6FF"), ("selected", ACCENT)],
-                selectcolor=[("selected", ACCENT), ("active", ACCENT_DARK)],
+                indicatorbackground=[("disabled", COLORS.field_disabled), ("pressed", COLORS.selection)],
+                indicatorforeground=[("disabled", COLORS.disabled_text)],
+                foreground=[("disabled", COLORS.disabled_text)],
             )
         style.configure(
             "Horizontal.TProgressbar",
-            troughcolor="#E8EAF2",
+            troughcolor=COLORS.trough,
             background=ACCENT,
-            bordercolor="#E8EAF2",
+            bordercolor=COLORS.trough,
             lightcolor=ACCENT,
             darkcolor=ACCENT,
             thickness=self._px(8),
         )
         style.configure(
             "Vertical.TScrollbar",
-            background="#CDD2DF",
+            background=COLORS.scrollbar,
             troughcolor=CARD,
             bordercolor=CARD,
             lightcolor=CARD,
@@ -156,17 +168,17 @@ class ThemeMixin:
             arrowcolor=MUTED,
             arrowsize=self._px(12),
         )
-        style.map("Vertical.TScrollbar", background=[("active", "#AEB5C8"), ("pressed", "#979FB5")])
+        style.map("Vertical.TScrollbar", background=[("active", COLORS.scrollbar_hover), ("pressed", COLORS.scrollbar_pressed)])
         style.configure(
             "Header.TButton",
-            foreground="#FFFFFF",
+            foreground=COLORS.header_text,
             font=(self.ui_font, 10),
             padding=(self._px(12), self._px(3)),
             borderwidth=0,
             relief="flat",
         )
-        style.map("Header.TButton", foreground=[("disabled", "#8A87A8")])
-        self.rounded_style_images = apply_rounded_styles(self.root, style, self.ui_scale)
+        style.map("Header.TButton", foreground=[("disabled", COLORS.header_button_disabled_text)])
+        self.rounded_style_images = apply_rounded_styles(self.root, style, self.ui_scale, COLORS)
 
     def _load_icon(self) -> None:
         icon_path = _resource_path("assets/icon.png")

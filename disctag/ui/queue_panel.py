@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from ..i18n import tr
 from ..jobs import CANCELLED, DONE, FAILED, PARTIAL, RUNNING
 from ..rounded_panel import RoundedPanel
-from .common import CARD, MUTED
+from .common import CARD, COLORS, MUTED, SUCCESS
 
 if TYPE_CHECKING:
     from ..app import DiscTagApp
@@ -31,7 +31,7 @@ class QueuePanel:
         hint.bind("<Configure>", lambda event: hint.configure(wraplength=max(1, event.width)))
 
         table_panel = RoundedPanel(
-            self.frame, padding=px(3), radius=px(7), inset=px(8), outline="#DCE0EB", parent_background=CARD,
+            self.frame, padding=px(3), radius=px(7), inset=px(8), outline=COLORS.border, parent_background=CARD,
         )
         table_panel.pack(fill="both", expand=True)
         table = table_panel.content
@@ -44,10 +44,10 @@ class QueuePanel:
         ):
             self.tree.heading(key, text=text)
             self.tree.column(key, width=px(width), anchor=anchor, stretch=stretch)
-        self.tree.tag_configure("running", background="#EAE6FF")
-        self.tree.tag_configure("done", foreground="#167A5B")
-        self.tree.tag_configure("problem", background="#FFF0D9", foreground="#8B5100")
-        self.tree.tag_configure("cancelled", foreground="#73778C")
+        self.tree.tag_configure("running", background=COLORS.selection)
+        self.tree.tag_configure("done", foreground=SUCCESS)
+        self.tree.tag_configure("problem", background=COLORS.warning_row, foreground=COLORS.warning_text)
+        self.tree.tag_configure("cancelled", foreground=MUTED)
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", fill="both", expand=True)

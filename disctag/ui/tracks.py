@@ -41,6 +41,8 @@ from .common import (
     SOURCE_DISCOGS,
     SOURCE_MUSICBRAINZ,
     _duration,
+    popup_menu,
+    style_dialog,
 )
 
 # 可在表格内直接修改的列。
@@ -457,6 +459,7 @@ class TracksMixin:
         dialog = tk.Toplevel(self.root)
         dialog.title(tr("插入缺失曲目"))
         dialog.configure(bg=CARD)
+        style_dialog(dialog)
         dialog.resizable(False, False)
         dialog.transient(self.root)
         dialog.grab_set()
@@ -571,7 +574,7 @@ class TracksMixin:
         index = int(row)
         self._select_track(index)
         editable = bool(self.album and index < len(self.album.tracks) and not self.updating)
-        menu = tk.Menu(self.root, tearoff=0)
+        menu = popup_menu(self.root)
         menu.add_command(label=tr("修改歌曲名"), command=lambda: self._begin_cell_edit(index, "title"),
                          state="normal" if editable else "disabled")
         menu.add_command(label=tr("修改歌手"), command=lambda: self._begin_cell_edit(index, "artist"),

@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 
-from .common import INK
+from .common import COLORS
 
 
 class Tooltip:
@@ -53,8 +53,8 @@ class Tooltip:
             text=text,
             justify="left",
             wraplength=self.wraplength,
-            bg=INK,
-            fg="#FFFFFF",
+            bg=COLORS.tooltip,
+            fg=COLORS.tooltip_text,
             font=self.font,
             padx=self.padding[0],
             pady=self.padding[1],
