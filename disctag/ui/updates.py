@@ -55,14 +55,10 @@ class UpdateMixin:
     def _can_update_now(self) -> bool:
         """安装更新会关闭程序，因此正在处理或队列中还有专辑时拒绝更新。"""
         if self.converting:
-            messagebox.showwarning(tr("正在处理专辑"), tr("请等待当前专辑处理完成后再更新。"), parent=self.root)
+            self._notify(tr("正在处理专辑"), tr("请等待当前专辑处理完成后再更新。"))
             return False
         if self.job_queue.pending_count() > 0:
-            messagebox.showwarning(
-                tr("无法更新"),
-                tr("队列中还有待处理的专辑，请处理完成或清空队列后再更新。"),
-                parent=self.root,
-            )
+            self._notify(tr("无法更新"), tr("队列中还有待处理的专辑，请处理完成或清空队列后再更新。"))
             return False
         return True
 

@@ -47,8 +47,12 @@ class AppTests(unittest.TestCase):
         a.cover_embed_var = Variable("同 cover.jpg")
         for name in ("root", "search_button", "region_combo",
                      "discogs_token_entry", "results_tree", "convert_button", "clear_button",
-                     "progress", "preview", "cover_label", "album_entry", "enqueue_button", "quality_combo"):
+                     "progress", "preview", "cover_label", "album_entry", "artist_entry", "enqueue_button",
+                     "quality_combo", "notice", "undo_button"):
             setattr(a, name, Mock())
+        from disctag.editing import EditHistory
+        a.history = EditHistory()
+        a._cell_editor = None
         a.results_tree.get_children.return_value = ()
         a.sources = [SourceTrack(self.root / "source.wav")]
         a.source_durations = {}
@@ -72,7 +76,10 @@ class AppTests(unittest.TestCase):
         a.job_queue = JobQueue()
         a.queue_run_jobs = []
         a.current_job = None
-        a.queue_window = None
+        a.queue_panel = Mock()
+        a.search_page = Mock()
+        a.page_tabs = {"search": (Mock(), Mock()), "queue": (Mock(), Mock())}
+        a.left_page = "search"
         a.cancel_event = None
         a.conversion_thread = None
         a.last_output = None
@@ -268,7 +275,9 @@ class AppTests(unittest.TestCase):
                          ("专辑", "歌手", "2003", "Anime"))
         self.assertEqual(a.cue_toc, "1+3+375+150+225+300")
         self.assertEqual(a.source_var.get(), "disc.cue  ·  CUE 整轨 · 3 首")
-        self.assertEqual(a.status_var.get(), "已导入 CUE 整轨：3 首")
+        # CUE 里有专辑名，导入后直接用它搜索。
+        self.assertEqual(len(self.jobs), 1)
+        self.assertEqual(a.status_var.get(), "正在查询 美国 iTunes…")
         self.assertEqual(a.result_markers, {})
         self.assertIsNone(a.album)
 
@@ -302,6 +311,260 @@ class AppTests(unittest.TestCase):
             a._import_wav()
         self.assertEqual([source.name for source in a.sources], ["01.flac", "02.ape", "03.wav"])
         self.assertFalse(any(source.is_segment for source in a.sources))
+
+    def import_folder(self, name="rip", tags=None):
+        a = self.app
+        folder = self.root / name
+        folder.mkdir()
+        (folder / "01.flac").write_bytes(b"dummy")
+        found = {"album": "", "artist": "", "date": "", "genre": "", **(tags or {})}
+        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(folder)), \
+                patch("disctag.ui.tracks.read_album_tags", return_value=found):
+            a._import_wav()
+
+    def test_import_searches_with_album_tags_from_the_files(self):
+        a = self.app
+        self.import_folder(tags={"album": "Tagged Album", "artist": "Tagged Artist", "date": "2001"})
+        self.assertEqual((a.album_var.get(), a.artist_var.get(), a.date_var.get()), ("Tagged Album", "Tagged Artist", "2001"))
+        self.assertEqual(len(self.jobs), 1)
+
+    def test_import_without_album_details_does_not_search_a_leftover_name(self):
+        # setUp 留下了上一张 CD 的专辑名 “Manual Album”；文件里没有资料时不拿它去搜索。
+        self.import_folder()
+        self.assertEqual(self.jobs, [])
+
+    def test_import_searches_musicbrainz_by_durations_without_a_name(self):
+        a = self.app
+        a.metadata_source_var.set("MusicBrainz")
+        a.album_var.set("")
+        self.import_folder()
+        self.assertEqual(len(self.jobs), 1)
+        a.notice.show.assert_not_called()
+
+    def test_import_does_not_search_discogs_without_token(self):
+        a = self.app
+        a.metadata_source_var.set("Discogs")
+        self.import_folder(tags={"album": "Tagged Album"})
+        self.assertEqual(self.jobs, [])
+        a.notice.show.assert_not_called()
+
+    def table_app(self, rows=2):
+        a = self.app
+        a.tracks_tree = Mock()
+        a.tracks_tree.exists.return_value = True
+        a.sources = [SourceTrack(self.root / f"{index + 1:02d}.wav") for index in range(rows)]
+        a.album = AlbumMetadata("Album", "Artist", "Artist", collection_id=7,
+                                tracks=[TrackMetadata(f"Song {index + 1}", "Artist", index + 1, rows) for index in range(rows)])
+        return a
+
+    def test_move_and_cell_edit_can_be_undone_and_redone(self):
+        a = self.table_app()
+        original = list(a.sources)
+        a.tracks_tree.selection.return_value = ("0",)
+        a._move_source(1)
+        self.assertEqual(a.sources, original[::-1])
+        a._cell_editor = (Mock(get=Mock(return_value=" New Title ")), 1, "title")
+        a._commit_cell_edit(move=None)
+        self.assertEqual(a.album.tracks[1].title, "New Title")
+        self.assertTrue(a.metadata_dirty)
+        a._undo()
+        self.assertEqual(a.album.tracks[1].title, "Song 2")
+        self.assertEqual(a.sources, original[::-1])
+        a._undo()
+        self.assertEqual(a.sources, original)
+        self.assertFalse(a.metadata_dirty)
+        a._redo()
+        a._redo()
+        self.assertEqual((a.sources, a.album.tracks[1].title), (original[::-1], "New Title"))
+        self.assertEqual(a.status_var.get(), "已重做")
+
+    def test_unchanged_or_blank_cell_edit_records_nothing(self):
+        a = self.table_app()
+        for value in ("Song 1", "   "):
+            a._cell_editor = (Mock(get=Mock(return_value=value)), 0, "title")
+            a._commit_cell_edit(move=None)
+        self.assertFalse(a.history.can_undo)
+        self.assertEqual(a.album.tracks[0].title, "Song 1")
+        self.assertEqual(a.notice.show.call_args.args[1], "歌曲名不能为空。")
+
+    def test_tab_moves_from_title_to_artist_to_next_row(self):
+        a = self.table_app()
+        a._begin_cell_edit = Mock()
+        for (index, field, move), expected in (
+            ((0, "title", 1), (0, "artist")),
+            ((0, "artist", 1), (1, "title")),
+            ((1, "title", -1), (0, "artist")),
+        ):
+            a._cell_editor = (Mock(get=Mock(return_value="x")), index, field)
+            a._commit_cell_edit(move=move)
+            self.assertEqual(a._begin_cell_edit.call_args.args, expected)
+        a._begin_cell_edit.reset_mock()
+        a._cell_editor = (Mock(get=Mock(return_value="x")), 1, "artist")
+        a._commit_cell_edit(move=1)
+        a._begin_cell_edit.assert_not_called()
+        a.tracks_tree.focus_set.assert_called()
+
+    def test_delete_manual_track_without_dialog_and_undo(self):
+        a = self.table_app(rows=3)
+        a.album.tracks.pop()
+        self.assertTrue(a._insert_track_at(2, "Missing"))
+        self.assertEqual([track.title for track in a.album.tracks], ["Song 1", "Missing", "Song 2"])
+        a.tracks_tree.selection.return_value = ("0",)
+        a._delete_selected_manual()
+        self.assertEqual(len(a.album.tracks), 3)
+        self.assertEqual(a.status_var.get(), "只能删除手动插入或按时长补出的曲目")
+        a.tracks_tree.selection.return_value = ("1",)
+        a._delete_selected_manual()
+        self.assertEqual([track.title for track in a.album.tracks], ["Song 1", "Song 2"])
+        a._undo()
+        self.assertEqual([track.title for track in a.album.tracks], ["Song 1", "Missing", "Song 2"])
+        a._undo()
+        self.assertEqual([track.title for track in a.album.tracks], ["Song 1", "Song 2"])
+        self.assertFalse(a.history.can_undo)
+
+    def test_undo_key_leaves_text_fields_alone(self):
+        import tkinter as tk
+
+        a = self.table_app()
+        a.tracks_tree.selection.return_value = ("0",)
+        a._move_source(1)
+        a.root.focus_get.return_value = Mock(spec=tk.Entry)
+        self.assertIsNone(a._undo_key(Mock(state=0)))
+        self.assertTrue(a.history.can_undo)
+        a.root.focus_get.return_value = a.tracks_tree
+        self.assertEqual(a._undo_key(Mock(state=0)), "break")
+        self.assertFalse(a.history.can_undo)
+        self.assertEqual(a._undo_key(Mock(state=0x1)), "break")
+        self.assertTrue(a.history.can_undo)
+
+    def test_loading_an_album_starts_a_new_history(self):
+        a = self.table_app()
+        a.tracks_tree.selection.return_value = ("0",)
+        a._move_source(1)
+        with patch("disctag.ui.catalog.messagebox.askyesno", return_value=True):
+            _, done, _ = self.select_album()
+        done((self.album(), None, None))
+        self.assertFalse(a.history.can_undo)
+
+    def test_processing_saves_an_open_cell_edit_first(self):
+        a = self.table_app(rows=1)
+        a.album_var.set("Album")
+        a._cell_editor = (Mock(get=Mock(return_value="Typed Title")), 0, "title")
+        job = a._prepare_job()
+        self.assertEqual(job.album.tracks[0].title, "Typed Title")
+
+    def test_dropping_a_cue_imports_it_without_asking(self):
+        a = self.app
+        folder = self.root / "two-discs"
+        self.write_image_cue(folder, name="disc1")
+        second = self.write_image_cue(folder, name="disc2", tracks=2)
+        with patch("disctag.ui.tracks.filedialog.askopenfilename") as ask:
+            a._import_dropped([str(second)])
+        ask.assert_not_called()
+        self.assertEqual(len(a.sources), 2)
+        self.assertTrue(all(source.cue == second for source in a.sources))
+
+    def test_dropping_a_folder_or_track_imports_the_folder(self):
+        a = self.app
+        folder = self.root / "tracks"
+        folder.mkdir()
+        for name in ("01.flac", "02.flac"):
+            (folder / name).write_bytes(b"dummy")
+        for dropped in (folder, folder / "02.flac"):
+            with self.subTest(dropped=dropped.name):
+                a.sources = []
+                a._import_dropped([str(dropped)])
+                self.assertEqual([source.name for source in a.sources], ["01.flac", "02.flac"])
+
+    def test_dropping_several_items_or_unknown_files(self):
+        a = self.app
+        folder = self.root / "tracks"
+        folder.mkdir()
+        (folder / "01.wav").write_bytes(b"dummy")
+        a._import_dropped([str(folder), str(self.root / "other")])
+        self.assertEqual([source.name for source in a.sources], ["01.wav"])
+        self.assertEqual(a.notice.show.call_args_list[0].args[0], "一次只能导入一张 CD")
+        a.notice.show.reset_mock()
+        a._import_dropped([str(self.root / "cover.jpg")])
+        self.assertEqual(a.notice.show.call_args.args[0], "无法导入")
+        self.assertEqual([source.name for source in a.sources], ["01.wav"])
+        a.updating = True
+        a.notice.show.reset_mock()
+        a._import_dropped([str(folder)])
+        a.notice.show.assert_not_called()
+
+    def test_drop_event_defers_the_import(self):
+        a = self.app
+        a.drop_overlay = Mock()
+        a._import_dropped = Mock()
+        a.root.tk.splitlist.return_value = ("C:/Music/A CD", "C:/x.cue")
+        with patch.dict("sys.modules", {"tkinterdnd2": Mock(COPY="copy", REFUSE_DROP="refuse_drop")}):
+            self.assertEqual(a._dropped(Mock(data="{C:/Music/A CD} C:/x.cue")), "copy")
+            a._import_dropped.assert_not_called()
+            a.root.after_idle.call_args.args[0]()
+            a._import_dropped.assert_called_once_with(["C:/Music/A CD", "C:/x.cue"])
+            a.drop_overlay.place_forget.assert_called()
+            a.updating = True
+            self.assertEqual(a._drop_enter(Mock()), "refuse_drop")
+            self.assertEqual(a._dropped(Mock(data="C:/y")), "refuse_drop")
+        a._import_dropped.assert_called_once()
+
+    def test_queue_shortcut_toggles_the_left_column(self):
+        a = self.app
+        a._show_queue()
+        self.assertEqual(a.left_page, "queue")
+        a.search_page.pack_forget.assert_called_once()
+        a.queue_panel.frame.pack.assert_called_once()
+        a._show_queue()
+        self.assertEqual(a.left_page, "search")
+        # 导入下一张 CD 时回到搜索页。
+        a._show_queue()
+        folder = self.root / "next"
+        folder.mkdir()
+        (folder / "01.wav").write_bytes(b"dummy")
+        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(folder)):
+            a._import_wav()
+        self.assertEqual(a.left_page, "search")
+
+    def test_empty_state_shows_only_without_rows(self):
+        a = self.app
+        a.empty_state = Mock()
+        a.tracks_tree = Mock()
+        a.sources, a.album = [], None
+        a._update_empty_state()
+        a.empty_state.place.assert_called_once()
+        a.album = self.album()
+        a._update_empty_state()
+        a.empty_state.place_forget.assert_called_once()
+
+    def test_single_album_result_stays_with_open_folder_link(self):
+        from disctag.models import ConversionResult
+
+        a = self.app
+        a._save_settings = Mock()
+        a.album = self.album("Manual Album")
+        a._convert()
+        _, done, _ = self.jobs[-1]
+        done(ConversionResult(self.root, converted_files=[self.root / "x.flac"]))
+        title, message, level = a.notice.show.call_args.args
+        self.assertEqual((title, level), ("处理完成", "success"))
+        self.assertEqual(message, "已生成 1 首音乐，标签与封面处理完成。")
+        kwargs = a.notice.show.call_args.kwargs
+        self.assertTrue(kwargs["persistent"])
+        a._open_path = Mock()
+        kwargs["action"][1]()
+        a._open_path.assert_called_once_with(self.root)
+
+    def test_trash_option_explains_itself_in_the_notice_bar(self):
+        a = self.app
+        a.trash_sources_var.set(True)
+        a._trash_sources_toggled()
+        self.assertEqual(a.notice.show.call_args.args[2], "info")
+        self.assertTrue(a.notice.show.call_args.kwargs["persistent"])
+        a.notice.level = "info"
+        a.trash_sources_var.set(False)
+        a._trash_sources_toggled()
+        a.notice.hide.assert_called_once()
 
     def test_import_status_warns_only_when_wav_output_needs_decoding(self):
         a = self.app
@@ -368,15 +631,16 @@ class AppTests(unittest.TestCase):
         folder = self.root / "broken"
         folder.mkdir()
         (folder / "disc.cue").write_text('FILE "gone.flac" WAVE\n TRACK 01 AUDIO\n  INDEX 01 00:00:00\n')
-        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(folder)),                 patch("disctag.ui.tracks.messagebox") as box:
+        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(folder)):
             a._import_wav()
-        box.showerror.assert_called_once()
-        self.assertIn("gone.flac", box.showerror.call_args.args[1])
+        title, message, level = a.notice.show.call_args.args
+        self.assertEqual((title, level), ("无法读取 CUE", "error"))
+        self.assertIn("gone.flac", message)
         empty = self.root / "empty"
         empty.mkdir()
-        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(empty)),                 patch("disctag.ui.tracks.messagebox") as box:
+        with patch("disctag.ui.tracks.filedialog.askdirectory", return_value=str(empty)):
             a._import_wav()
-        self.assertEqual(box.showwarning.call_args.args[1], "所选文件夹中没有找到 WAV、FLAC、APE 音轨或 CUE 整轨。")
+        self.assertEqual(a.notice.show.call_args.args[1], "所选文件夹中没有找到 WAV、FLAC、APE 音轨或 CUE 整轨。")
         self.assertEqual(a.sources, [SourceTrack(self.root / "source.wav")])
 
     def test_musicbrainz_search_uses_cue_toc(self):
@@ -707,9 +971,10 @@ class AppTests(unittest.TestCase):
         a._cancel_conversion()
         self.assertTrue(a.cancel_event.is_set())
         _, done, _ = self.jobs[-1]
-        with patch("disctag.ui.processing.messagebox") as box:
-            done(ConversionResult(self.root, cancelled=True))
-            box.showinfo.assert_called_once()
+        done(ConversionResult(self.root, cancelled=True))
+        title, _message, level = a.notice.show.call_args.args
+        self.assertEqual((title, level), ("已取消处理", "info"))
+        self.assertTrue(a.notice.show.call_args.kwargs["persistent"])
         self.assertFalse(a.converting)
         self.assertIsNone(a.cancel_event)
         self.assertEqual(a.convert_button.configure.call_args.kwargs["text"], "开始处理")
@@ -728,9 +993,9 @@ class AppTests(unittest.TestCase):
         a.sources = [SourceTrack(self.root / "two" / "01.wav")]
         with patch("disctag.ui.processing.messagebox") as box:
             self.assertFalse(a._enqueue_current())
-        box.showwarning.assert_called_once()
-        self.assertEqual(box.showwarning.call_args.args[0], "输出文件冲突")
-        self.assertIn("《First》", box.showwarning.call_args.args[1])
+        a.notice.show.assert_called_once()
+        self.assertEqual(a.notice.show.call_args.args[0], "输出文件冲突")
+        self.assertIn("《First》", a.notice.show.call_args.args[1])
         box.askyesno.assert_not_called()
         self.assertEqual(len(a.job_queue.jobs), 1)
 
@@ -743,10 +1008,9 @@ class AppTests(unittest.TestCase):
         a.job_queue.jobs[0].status = RUNNING
         a.album = self.album("Renamed")
         a.album_var.set("Renamed")
-        with patch("disctag.ui.processing.messagebox") as box:
-            a._convert()
-        box.showwarning.assert_called_once()
-        self.assertEqual(box.showwarning.call_args.args[0], "无法加入队列")
+        a._convert()
+        a.notice.show.assert_called_once()
+        self.assertEqual(a.notice.show.call_args.args[0], "无法加入队列")
         self.assertEqual(len(a.job_queue.jobs), 1)
         self.assertFalse(self.jobs)
 
@@ -761,13 +1025,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual([job.title for job in a.job_queue.jobs], ["First", "Second (edited)"])
         a.sources, a.album = [], None
         a._convert()
-        with patch("disctag.ui.processing.messagebox") as box:
-            for expected in ("First", "Second (edited)"):
-                self.assertEqual(a.current_job.title, expected)
-                _, done, _ = self.jobs[-1]
-                done(ConversionResult(self.root, converted_files=[self.root / "x.flac"]))
-            box.showinfo.assert_called_once()
-            self.assertIn("2 张", box.showinfo.call_args.args[1])
+        for expected in ("First", "Second (edited)"):
+            self.assertEqual(a.current_job.title, expected)
+            _, done, _ = self.jobs[-1]
+            done(ConversionResult(self.root, converted_files=[self.root / "x.flac"]))
+        a.notice.show.assert_called_once()
+        title, message, level = a.notice.show.call_args.args
+        self.assertEqual((title, level), ("队列处理结束", "success"))
+        self.assertIn("2 张", message)
+        # 一次处理多张专辑时切到队列页查看进度。
+        self.assertEqual(a.left_page, "queue")
         self.assertEqual([job.status for job in a.job_queue.jobs], [DONE, DONE])
         self.assertFalse(a.converting)
 
@@ -779,12 +1046,13 @@ class AppTests(unittest.TestCase):
         self.queue_album("one", "First")
         a.sources, a.album = [], None
         a._convert()
-        with patch("disctag.ui.processing.messagebox") as box:
-            _, done, _ = self.jobs[-1]
-            done(ConversionResult(self.root, converted_files=[self.root / "x.flac"], cover_error="disk full"))
-        box.showinfo.assert_not_called()
-        box.showwarning.assert_called_once()
-        self.assertIn("cover.jpg 写入失败：disk full", box.showwarning.call_args.args[1])
+        _, done, _ = self.jobs[-1]
+        done(ConversionResult(self.root, converted_files=[self.root / "x.flac"], cover_error="disk full"))
+        title, message, level = a.notice.show.call_args.args
+        self.assertEqual((title, level), ("处理完成", "warning"))
+        self.assertIn("cover.jpg 写入失败：disk full", message)
+        label, _command = a.notice.show.call_args.kwargs["action"]
+        self.assertEqual(label, "打开目录")
         self.assertEqual(a.job_queue.jobs[0].status, DONE)
 
     def test_queue_report_lists_cover_write_failure(self):
@@ -796,13 +1064,14 @@ class AppTests(unittest.TestCase):
         self.queue_album("two", "Second")
         a.sources, a.album = [], None
         a._convert()
-        with patch("disctag.ui.processing.messagebox") as box:
-            _, done, _ = self.jobs[-1]
-            done(ConversionResult(self.root, converted_files=[self.root / "x.flac"], cover_error="disk full"))
-            _, done, _ = self.jobs[-1]
-            done(ConversionResult(self.root, converted_files=[self.root / "y.flac"]))
-        box.showwarning.assert_called_once()
-        text = box.showwarning.call_args.args[1]
+        _, done, _ = self.jobs[-1]
+        done(ConversionResult(self.root, converted_files=[self.root / "x.flac"], cover_error="disk full"))
+        _, done, _ = self.jobs[-1]
+        done(ConversionResult(self.root, converted_files=[self.root / "y.flac"]))
+        a.notice.show.assert_called_once()
+        _title, text, level = a.notice.show.call_args.args
+        self.assertEqual(level, "warning")
+        self.assertEqual(a.notice.show.call_args.kwargs["action"][0], "查看队列")
         self.assertIn("《First》", text)
         self.assertIn("cover.jpg 写入失败：disk full", text)
         self.assertNotIn("《Second》", text)
@@ -837,18 +1106,17 @@ class AppTests(unittest.TestCase):
         _, _, failed = self.jobs[-1]
         failed(RuntimeError("disk full"))
         _, done, _ = self.jobs[-1]
-        with patch("disctag.ui.processing.messagebox") as box:
-            done(ConversionResult(self.root, converted_files=[self.root / "x.flac"]))
-            box.showwarning.assert_called_once()
+        done(ConversionResult(self.root, converted_files=[self.root / "x.flac"]))
+        self.assertEqual(a.notice.show.call_args.args[2], "warning")
+        self.assertIn("disk full", a.notice.show.call_args.args[1])
         self.assertEqual(a.job_queue.jobs[0].message, "disk full")
 
     def test_convert_with_invalid_current_album_does_not_start_queue(self):
         a = self.app
         self.queue_album("one", "First")
         a.album = None
-        with patch("disctag.ui.processing.messagebox.showwarning") as warning:
-            a._convert()
-        warning.assert_called_once()
+        a._convert()
+        self.assertEqual(a.notice.show.call_args.args[0], "缺少专辑资料")
         self.assertFalse(a.converting)
 
     def test_search_ranks_by_local_duration_and_caches_album(self):
@@ -934,18 +1202,17 @@ class AppTests(unittest.TestCase):
         a.metadata_source_var.set("MusicBrainz")
         a.album_var.set("")
         a.sources = []
-        with patch("disctag.ui.catalog.messagebox.showwarning") as warning:
-            a._search()
-        warning.assert_called_once()
+        a._search()
+        self.assertEqual(a.notice.show.call_args.args[0], "缺少专辑名称")
+        a.album_entry.focus_set.assert_called_once()
         self.assertEqual(self.jobs, [])
 
     def test_switch_language_blocked_while_processing(self):
         a = self.app
         a.converting = True
         a._restart = Mock()
-        with patch("tkinter.messagebox.showwarning") as warning:
-            a._switch_language()
-        warning.assert_called_once()
+        a._switch_language()
+        self.assertEqual(a.notice.show.call_args.args[0], "无法切换语言")
         a._restart.assert_not_called()
 
     def test_switch_language_saves_and_restarts(self):
@@ -1071,9 +1338,8 @@ class AppTests(unittest.TestCase):
         a.converting = True
         a.latest_update = self.update_info()
         a._show_update_dialog = Mock()
-        with patch("disctag.ui.updates.messagebox.showwarning") as warning:
-            a._start_update_download()
-        warning.assert_called_once()
+        a._start_update_download()
+        self.assertEqual(a.notice.show.call_args.args[0], "正在处理专辑")
         a._show_update_dialog.assert_not_called()
         self.assertFalse(self.jobs)
 
@@ -1082,44 +1348,41 @@ class AppTests(unittest.TestCase):
         self.queue_album("one", "Queued")
         a.latest_update = self.update_info()
         a._show_update_dialog = Mock()
-        with patch("disctag.ui.updates.messagebox.showwarning") as warning:
-            a._start_update_download()
-        warning.assert_called_once()
-        self.assertEqual(warning.call_args.args[0], "无法更新")
+        a._start_update_download()
+        a.notice.show.assert_called_once()
+        self.assertEqual(a.notice.show.call_args.args[0], "无法更新")
         a._show_update_dialog.assert_not_called()
         self.assertFalse(self.jobs)
 
     def test_begin_update_download_blocked_by_pending_queue(self):
         a = self.app
         self.queue_album("one", "Queued")
-        with patch("disctag.ui.updates.messagebox.showwarning") as warning:
-            a._begin_update_download(self.update_info())
-        warning.assert_called_once()
+        a._begin_update_download(self.update_info())
+        self.assertEqual(a.notice.show.call_args.args[0], "无法更新")
         self.assertFalse(a.updating)
         self.assertFalse(self.jobs)
 
     def test_begin_update_download_disables_queue_actions(self):
         a = self.app
-        a.queue_window = Mock()
         a._begin_update_download(self.update_info())
         a.enqueue_button.configure.assert_called_with(state="disabled")
-        a.queue_window.refresh.assert_called()
-        a.queue_window.refresh.reset_mock()
+        a.queue_panel.refresh.assert_called()
+        a.queue_panel.refresh.reset_mock()
         with patch("disctag.ui.updates.messagebox.askyesnocancel", return_value=None):
             a._update_failed(RuntimeError("boom"))
         a.enqueue_button.configure.assert_called_with(state="normal")
-        a.queue_window.refresh.assert_called()
+        a.queue_panel.refresh.assert_called()
 
-    def test_queue_window_start_disabled_while_updating(self):
-        from disctag.ui.queue_window import QueueWindow
+    def test_queue_panel_start_disabled_while_updating(self):
+        from disctag.ui.queue_panel import QueuePanel
 
         a = self.app
         self.queue_album("one", "Queued")
-        window = QueueWindow.__new__(QueueWindow)
+        window = QueuePanel.__new__(QueuePanel)
         window.app = a
         window.tree = Mock()
         window.tree.selection.return_value = ()
-        for name in ("remove_button", "retry_button", "clear_button", "start_button"):
+        for name in ("remove_button", "retry_button", "clear_button", "start_button", "detail"):
             setattr(window, name, Mock())
         a.updating = True
         window._update_buttons()

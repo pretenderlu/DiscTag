@@ -28,6 +28,8 @@ FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 | keyring 及 jaraco.*、more-itertools | MIT |
 | pywin32-ctypes（仅 Windows） | BSD-3-Clause |
 | Send2Trash（macOS 废纸篓） | BSD-3-Clause |
+| tkinterdnd2（拖放导入） | MIT（`licenses/tkinterdnd2-MIT.txt`） |
+| TkDND 2.10（随 tkinterdnd2 打包的拖放库） | Tcl/Tk 风格许可（`licenses/TkDND.txt`） |
 | Python 运行时 | PSF License |
 
 各组件源码可在 PyPI（https://pypi.org/）获取。

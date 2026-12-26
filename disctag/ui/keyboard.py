@@ -28,6 +28,8 @@ class KeyboardMixin:
         action_id = self._shortcut_action(event, shortcuts.GLOBAL)
         if action_id is None:
             return None
+        # 例如正在表格里改歌名时按下“开始处理”，先保存这次修改。
+        self._finish_cell_edit()
         self._run_shortcut(action_id)
         return "break"
 
@@ -42,6 +44,8 @@ class KeyboardMixin:
             self._move_source(-1)
         elif action_id == "move_down":
             self._move_source(1)
+        elif action_id == "delete_manual":
+            self._delete_selected_manual()
         elif action_id == "import_wav":
             self._import_wav()
         elif action_id == "search":
@@ -56,13 +60,17 @@ class KeyboardMixin:
     def _track_hint_text(self) -> str:
         edit = self.shortcut_map.get("edit_track", "")
         preview = self.shortcut_map.get("toggle_preview", "")
+        delete = self.shortcut_map.get("delete_manual", "")
         parts = [
-            tr("选中曲目后按 {0} 或双击，即可编辑歌曲名和歌手", shortcuts.display(edit))
-            if edit else tr("选中曲目后双击，即可编辑歌曲名和歌手"),
+            tr("双击歌曲名或歌手直接修改，或选中后按 {0}", shortcuts.display(edit))
+            if edit else tr("双击歌曲名或歌手直接修改"),
+            tr("回车保存、Esc 取消、Tab 跳到下一格"),
         ]
         if preview:
             parts.append(tr("按 {0} 试听 / 停止", shortcuts.display(preview)))
-        parts.append(tr("↑ ↓ 切换曲目，编辑窗口中回车保存、Esc 取消"))
+        if delete:
+            parts.append(tr("按 {0} 删除手动补的曲目", shortcuts.display(delete)))
+        parts.append(tr("{0} 撤销、{1} 重做，右键查看更多操作", self._undo_key_text(), self._redo_key_text()))
         parts.append(tr("右下角“快捷键”可自定义"))
         return tr("；").join(parts) + tr("。")
 

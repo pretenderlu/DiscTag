@@ -19,7 +19,6 @@ from ..i18n import tr
 from ..jobs import CANCELLED, DONE, FAILED, PARTIAL, RUNNING, ConversionJob, trash_sources_if_complete
 from ..models import ConversionResult, renumber_tracks
 from ..trash import trash_name
-from .queue_window import QueueWindow
 
 
 class ProcessingMixin:
@@ -29,9 +28,11 @@ class ProcessingMixin:
             self.output_var.set(selected)
 
     def _open_output(self) -> None:
-        path = self.last_output or Path(self.output_var.get()).expanduser()
+        self._open_path(self.last_output or Path(self.output_var.get()).expanduser())
+
+    def _open_path(self, path: Path) -> None:
         if not path.is_dir():
-            messagebox.showinfo(tr("目录尚不存在"), tr("完成一次处理后，即可在这里打开输出目录。"), parent=self.root)
+            self._notify(tr("目录尚不存在"), tr("完成一次处理后，即可在这里打开输出目录。"), "info")
             return
         if sys.platform == "win32":
             os.startfile(path)
@@ -52,24 +53,29 @@ class ProcessingMixin:
                 self.status_var.set(tr("就绪"))
 
     def _prepare_job(self) -> ConversionJob | None:
-        """Validates the current album and snapshots it into a job; shows a message and returns None if not ready."""
+        """Validates the current album and snapshots it into a job; shows a notice and returns None if not ready."""
+        # 先保存正在表格里编辑的单元格，否则刚输入的歌名不会进入任务。
+        self._finish_cell_edit()
         if not self.sources:
-            messagebox.showwarning(tr("缺少音轨"), tr("请先选择包含音轨文件的文件夹。"), parent=self.root)
+            self._notify(tr("缺少音轨"), tr("请先选择包含音轨文件的文件夹。"))
             return None
         if not self.album:
-            messagebox.showwarning(tr("缺少专辑资料"), tr("请搜索并选择专辑，或使用手动模式。"), parent=self.root)
+            self._notify(tr("缺少专辑资料"), tr("请搜索并选择专辑，或使用手动模式。"))
             return None
         if len(self.sources) != len(self.album.tracks):
-            messagebox.showwarning(tr("曲目数量不一致"), tr("请使用时长匹配、手动插入缺曲、重新选择专辑，或改用手动模式。"), parent=self.root)
+            self._notify(tr("曲目数量不一致"), tr("请使用时长匹配、手动插入缺曲、重新选择专辑，或改用手动模式。"))
             return None
-        if any(track.origin == "auto-manual" for track in self.album.tracks):
-            messagebox.showwarning(tr("缺曲仍待确认"), tr("请查阅实体 CD 曲目表，双击“待确认”行填写真实歌名并保存，然后再处理。"), parent=self.root)
+        pending = next((index for index, track in enumerate(self.album.tracks) if track.origin == "auto-manual"), None)
+        if pending is not None:
+            self._select_track(pending)
+            self._notify(tr("缺曲仍待确认"), tr("请查阅实体 CD 曲目表，双击“待确认”行的歌曲名填写真实歌名，然后再处理。"))
             return None
         if not self.album_var.get().strip() or not self.artist_var.get().strip():
-            messagebox.showwarning(tr("资料不完整"), tr("专辑名称和歌手名称不能为空。"), parent=self.root)
+            empty = self.album_entry if not self.album_var.get().strip() else self.artist_entry
+            self._notify(tr("资料不完整"), tr("专辑名称和歌手名称不能为空。"), focus=empty)
             return None
         if not self.output_var.get().strip():
-            messagebox.showwarning(tr("缺少输出目录"), tr("请选择输出根目录。"), parent=self.root)
+            self._notify(tr("缺少输出目录"), tr("请选择输出根目录。"))
             return None
         if self.format_var.get() != "wav" or any(
             source.path.suffix.lower() != ".wav" for source in self.sources
@@ -77,7 +83,7 @@ class ProcessingMixin:
             try:
                 find_ffmpeg()
             except Exception as exc:
-                messagebox.showerror(tr("FFmpeg 不可用"), str(exc), parent=self.root)
+                self._notify(tr("FFmpeg 不可用"), str(exc), "error")
                 return None
         album = copy.deepcopy(self.album)
         album.title = self.album_var.get().strip()
@@ -103,9 +109,9 @@ class ProcessingMixin:
         if conflict is not None:
             kind, existing = conflict
             if kind == "running_trash":
-                messagebox.showwarning(tr("无法加入队列"), tr("这批源文件正在处理，完成后会移到{0}，不能再次加入队列。", trash_name()), parent=self.root)
+                self._notify(tr("无法加入队列"), tr("这批源文件正在处理，完成后会移到{0}，不能再次加入队列。", trash_name()))
             else:
-                messagebox.showwarning(tr("输出文件冲突"), tr("队列中的《{0}》会写入相同的输出文件。请修改专辑信息或输出目录后再加入队列。", existing.title), parent=self.root)
+                self._notify(tr("输出文件冲突"), tr("队列中的《{0}》会写入相同的输出文件。请修改专辑信息或输出目录后再加入队列。", existing.title))
             return None
         directory = output_directory(output_root, album)
         existing = [output_path(directory, track, job.output_format) for track in album.tracks]
@@ -115,6 +121,7 @@ class ProcessingMixin:
             overwrite = messagebox.askyesno(tr("确认覆盖"), tr("输出目录中已有同名曲目或封面。继续处理会覆盖这些文件，是否继续？"), parent=self.root)
             if not overwrite:
                 return None
+        self._clear_notice()
         return job
 
     def _enqueue_current(self) -> bool:
@@ -146,6 +153,9 @@ class ProcessingMixin:
     def _start_queue(self) -> None:
         if self.converting or not self.job_queue.pending_count():
             return
+        # 一次处理多张专辑时切到队列页，逐张查看进度；导入下一张 CD 时会自动切回搜索页。
+        if self.job_queue.pending_count() > 1:
+            self._show_queue_page()
         self.converting = True
         self.cancel_event = threading.Event()
         self.queue_run_jobs = []
@@ -234,62 +244,67 @@ class ProcessingMixin:
         elif jobs:
             self._report_queue(jobs)
 
+    def _open_action(self, path: Path | None):
+        return (tr("打开目录"), lambda: self._open_path(path)) if path is not None else None
+
     def _report_single_job(self, job: ConversionJob) -> None:
+        """Shows the result in the notice bar; it stays until closed or the next import, search or job."""
         result = job.result
         if job.status == FAILED or result is None:
             self.status_var.set(tr("处理失败"))
-            messagebox.showerror(tr("处理失败"), job.message, parent=self.root)
-        elif result.cancelled:
+            self._notify(tr("处理失败"), job.message, "error")
+            return
+        notes = self._cover_note(job) + self._trash_note(job)
+        open_output = self._open_action(result.output_directory)
+        if result.cancelled:
             self.status_var.set(tr("已取消 · 已完成 {0} 首", len(result.converted_files)))
-            messagebox.showinfo(
-                tr("已取消处理"),
-                tr("已完成 {0} 首，其余曲目未处理。\n\n{1}", len(result.converted_files), result.output_directory)
-                + self._cover_note(job) + self._trash_note(job),
-                parent=self.root,
-            )
+            text = tr("已完成 {0} 首，其余曲目未处理。", len(result.converted_files))
+            self._notify(tr("已取消处理"), "\n".join([text, *notes]), "info", action=open_output, persistent=True)
         elif result.failures:
             self.progress_var.set(len(job.sources))
-            details = "\n".join(tr("{0}：{1}", failure.source.name, failure.message) for failure in result.failures[:6])
+            failures = [tr("{0}：{1}", failure.source.name, failure.message) for failure in result.failures[:3]]
+            if len(result.failures) > 3:
+                failures.append(tr("另有 {0} 首失败", len(result.failures) - 3))
             self.status_var.set(tr("完成 {0} 首，失败 {1} 首", len(result.converted_files), len(result.failures)))
-            messagebox.showwarning(tr("部分曲目处理失败"), tr("成功 {0} 首，失败 {1} 首。\n\n{2}", len(result.converted_files), len(result.failures), details) + self._cover_note(job) + self._trash_note(job), parent=self.root)
+            text = tr("成功 {0} 首，失败 {1} 首。", len(result.converted_files), len(result.failures))
+            self._notify(tr("部分曲目处理失败"), "\n".join([text, *failures, *notes]), "warning", action=open_output, persistent=True)
         else:
             self.progress_var.set(len(job.sources))
             self.status_var.set(tr("处理完成 · {0}", result.output_directory))
-            text = tr("已生成 {0} 首音乐，标签与封面处理完成。\n\n{1}", len(result.converted_files), result.output_directory)
-            text += self._cover_note(job) + self._trash_note(job)
-            if result.trash_failures:
-                messagebox.showwarning(tr("部分源文件未能移到{0}", trash_name()), text, parent=self.root)
-            elif result.cover_error:
-                messagebox.showwarning(tr("处理完成"), text, parent=self.root)
-            else:
-                messagebox.showinfo(tr("处理完成"), text, parent=self.root)
+            text = tr("已生成 {0} 首音乐，标签与封面处理完成。", len(result.converted_files))
+            level = "warning" if result.trash_failures or result.cover_error else "success"
+            self._notify(tr("处理完成"), "\n".join([text, *notes]), level, action=open_output, persistent=True)
 
-    def _cover_note(self, job: ConversionJob) -> str:
+    def _cover_note(self, job: ConversionJob) -> list[str]:
         result = job.result
         if result is None or not result.cover_error:
-            return ""
-        return "\n\n" + tr("cover.jpg 写入失败：{0}", result.cover_error)
+            return []
+        return [tr("cover.jpg 写入失败：{0}", result.cover_error)]
 
-    def _trash_note(self, job: ConversionJob) -> str:
+    def _trash_note(self, job: ConversionJob) -> list[str]:
         result = job.result
         if not job.trash_sources or result is None:
-            return ""
+            return []
         if result.trash_skipped:
-            return "\n\n" + tr("未全部成功，源文件已全部保留。")
-        note = "\n\n" + tr("{0} 个源文件已移到{1}，可从{1}恢复。", len(result.trashed_sources), trash_name())
+            return [tr("未全部成功，源文件已全部保留。")]
+        notes = [tr("{0} 个源文件已移到{1}，可从{1}恢复。", len(result.trashed_sources), trash_name())]
         if result.trash_failures:
-            details = "\n".join(tr("{0}：{1}", failure.source.name, failure.message) for failure in result.trash_failures[:6])
-            note += "\n\n" + tr("以下文件未能移动，已保留在原位置：\n{0}", details)
-        return note
+            names = tr("、").join(failure.source.name for failure in result.trash_failures[:3])
+            notes.append(tr("{0} 个文件未能移动，已保留在原位置：{1}", len(result.trash_failures), names))
+        return notes
 
     def _trash_sources_toggled(self) -> None:
         if self.trash_sources_var.get():
-            messagebox.showinfo(
+            self._notify(
                 tr("完成后移到{0}", trash_name()),
-                tr("开启后，每张专辑全部处理成功时，导入的源文件会被移到{0}，需要时可从{0}恢复。\n\n"
-                   "只要有曲目失败或中途取消，就会保留全部源文件；按 CUE 整轨导入时会连同该 CUE 一起移走，同一文件夹中的 log 等其他文件不会改动。", trash_name()),
-                parent=self.root,
+                tr("每张专辑全部处理成功时，导入的源文件会被移到{0}，需要时可从{0}恢复。"
+                   "只要有曲目失败或中途取消，就会保留全部源文件；按 CUE 整轨导入时会连同该 CUE 一起移走，同一文件夹中的 log 等其他文件不会改动。",
+                   trash_name()),
+                "info",
+                persistent=True,
             )
+        elif self.notice.level == "info":
+            self._clear_notice()
 
     def _report_queue(self, jobs: list[ConversionJob]) -> None:
         done = sum(job.status == DONE for job in jobs)
@@ -304,29 +319,25 @@ class ProcessingMixin:
         self.status_var.set(tr("队列处理结束 · {0}", summary))
         # 只有 cover.jpg 写入失败的专辑仍算完成，但同样列出说明，提醒用户补存封面。
         noted = [job for job in jobs if job in problems or (job.result is not None and job.result.cover_error)]
-        details = "\n".join(tr("《{0}》：{1} · {2}", job.title, job.status_label, job.message) for job in noted[:8])
-        text = tr("本次处理了 {0} 张专辑：{1}。", len(jobs), summary)
-        if details:
-            text += tr("\n\n{0}\n\n可在“队列”中查看并重试。", details)
+        lines = [tr("本次处理了 {0} 张专辑：{1}。", len(jobs), summary)]
+        lines += [tr("《{0}》：{1} · {2}", job.title, job.status_label, job.message) for job in noted[:3]]
+        if len(noted) > 3:
+            lines.append(tr("另有 {0} 张，详见队列", len(noted) - 3))
         if noted:
-            messagebox.showwarning(tr("队列处理结束"), text, parent=self.root)
+            self._notify(tr("队列处理结束"), "\n".join(lines), "warning", action=(tr("查看队列"), self._show_queue_page),
+                         persistent=True)
         else:
-            messagebox.showinfo(tr("队列处理结束"), text, parent=self.root)
+            self._notify(tr("队列处理结束"), "\n".join(lines), "success",
+                         action=self._open_action(jobs[-1].output_root), persistent=True)
 
     def _queue_button_text(self) -> str:
         active = sum(not job.finished for job in self.job_queue.jobs)
         return tr("队列 · {0}", active) if active else tr("队列")
 
     def _refresh_queue_view(self) -> None:
-        button = getattr(self, "queue_button", None)
-        if button is not None:
-            button.configure(text=self._queue_button_text())
-        window = getattr(self, "queue_window", None)
-        if window is not None:
-            window.refresh()
-
-    def _show_queue(self) -> None:
-        if self.queue_window is not None and self.queue_window.exists():
-            self.queue_window.focus()
-            return
-        self.queue_window = QueueWindow(self)
+        tabs = getattr(self, "page_tabs", None)
+        if tabs is not None:
+            tabs["queue"][0].configure(text=self._queue_button_text())
+        panel = getattr(self, "queue_panel", None)
+        if panel is not None:
+            panel.refresh()

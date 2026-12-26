@@ -42,6 +42,7 @@ class CatalogMixin:
         self.cover_data = None
         self._clear_cover()
         self.album_info_var.set(tr("搜索并选择专辑，或进入手动模式"))
+        self._reset_history()
         self._refresh_tracks()
         self.status_var.set(tr("已清空专辑资料，可输入新专辑；已导入的音轨保持不变"))
         self.album_entry.focus_set()
@@ -54,16 +55,21 @@ class CatalogMixin:
             hint = tr("请先输入专辑名称。")
             if source == SOURCE_MUSICBRAINZ:
                 hint = tr("请输入专辑名称，或先导入音轨以按音轨时长识别光盘。")
-            messagebox.showwarning(tr("缺少专辑名称"), hint, parent=self.root)
+            self._notify(tr("缺少专辑名称"), hint, focus=self.album_entry)
             return
         region = self.region_var.get()
         album = self.album_var.get().strip()
         artist = self.artist_var.get().strip()
         token = self.discogs_token_var.get().strip()
         if source == SOURCE_DISCOGS and not token:
-            messagebox.showwarning(tr("需要 Discogs 令牌"), tr("请先点击“申请令牌”创建 Personal Access Token，再粘贴到令牌输入框。"), parent=self.root)
-            self.discogs_token_entry.focus_set()
+            self._notify(
+                tr("需要 Discogs 令牌"),
+                tr("请先点击“申请令牌”创建 Personal Access Token，再粘贴到令牌输入框。"),
+                focus=self.discogs_token_entry,
+            )
             return
+        self._clear_notice()
+        self._show_search_page()
         self._save_discogs_token()
         self._invalidate_metadata_requests()
         request_id = self.search_request_id
@@ -121,7 +127,7 @@ class CatalogMixin:
                 self.results_tree.selection_set("0")
                 self.results_tree.focus("0")
             elif source == SOURCE_ITUNES and self.client.last_warnings:
-                messagebox.showwarning(tr("地区查询失败"), "\n".join(self.client.last_warnings), parent=self.root)
+                self._notify(tr("地区查询失败"), "\n".join(self.client.last_warnings))
 
         self._run_async(work, done, lambda error: self._search_failed(error, request_id))
 
@@ -189,7 +195,7 @@ class CatalogMixin:
             return
         self.search_button.configure(state="normal")
         self.status_var.set(tr("{0} 查询失败", self.metadata_source_var.get()))
-        messagebox.showerror(tr("搜索失败"), str(error), parent=self.root)
+        self._notify(tr("搜索失败"), str(error), "error")
 
     def _album_selected(self, _event=None) -> None:
         if self.updating or self._restoring_result_selection:
@@ -243,6 +249,8 @@ class CatalogMixin:
             self.genre_var.set(album.genre)
             self._update_album_info()
             alignment_message = self._smart_match_missing()
+            # 新专辑从这里开始记录撤销；载入时自动补出的缺曲不算用户的修改。
+            self._reset_history()
             if not alignment_message:
                 self._refresh_tracks()
             self.status_var.set(tr("已载入《{0}》，请核对曲目对应关系", album.title))
@@ -287,7 +295,7 @@ class CatalogMixin:
         if request_id != self.album_request_id:
             return
         self.status_var.set(tr("专辑资料载入失败"))
-        messagebox.showerror(tr("载入失败"), str(error), parent=self.root)
+        self._notify(tr("载入失败"), str(error), "error")
 
     def _metadata_source_changed(self, _event=None) -> None:
         source = self.metadata_source_var.get()
@@ -311,6 +319,7 @@ class CatalogMixin:
             self.cover_data = None
             self._clear_cover()
             self.album_info_var.set(tr("搜索并选择专辑，或进入手动模式"))
+            self._reset_history()
             self._refresh_tracks()
             self.status_var.set(tr("已切换曲库，专辑名称和歌手已保留，可重新搜索"))
 

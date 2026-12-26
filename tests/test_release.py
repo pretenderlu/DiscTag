@@ -17,7 +17,7 @@ class ReleaseConsistencyTests(unittest.TestCase):
     def test_license_notices_are_present(self):
         self.assertTrue((PROJECT / "LICENSE").is_file())
         self.assertTrue((PROJECT / "THIRD_PARTY_NOTICES.md").is_file())
-        for name in ("LGPL-2.1.txt", "GPL-2.0.txt"):
+        for name in ("LGPL-2.1.txt", "GPL-2.0.txt", "TkDND.txt", "tkinterdnd2-MIT.txt"):
             self.assertTrue((PROJECT / "licenses" / name).is_file(), name)
 
     def test_notices_match_pinned_ffmpeg(self):

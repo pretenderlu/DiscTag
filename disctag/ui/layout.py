@@ -1,6 +1,7 @@
 """Builds the main window widgets."""
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 import webbrowser
 from tkinter import ttk
@@ -26,16 +27,27 @@ from .common import (
     _region_labels,
     source_hint,
 )
+from .notice import NoticeBar
+from .queue_panel import QueuePanel
 from .tooltip import Tooltip
 
 
 class LayoutMixin:
     def _build_ui(self) -> None:
         self._build_header()
-        body = ttk.Frame(self.root, padding=(self._px(14), self._px(10), self._px(14), self._px(6)))
+        body = self.body = ttk.Frame(self.root, padding=(self._px(14), self._px(10), self._px(14), self._px(6)))
         body.pack(fill="both", expand=True)
         content = ttk.Frame(body)
         content.pack(fill="both", expand=True)
+        # 不需要用户做决定的提示显示在这里，代替弹窗。
+        self.notice = NoticeBar(
+            body,
+            before=content,
+            font=(self.ui_font, 10),
+            bold_font=(self.ui_semibold, 11),
+            padding=(self._px(12), self._px(6)),
+            gap=self._px(8),
+        )
         left_panel = RoundedPanel(content, padding=self._px(12), width=self._px(405), radius=self._px(10))
         left = left_panel.content
         left_panel.pack(side="left", fill="y", padx=(0, self._px(8)))
@@ -44,14 +56,32 @@ class LayoutMixin:
         right = right_panel.content
         right_panel.pack(side="left", fill="both", expand=True)
 
-        ttk.Label(left, text=tr("匹配专辑资料"), style="Title.Card.TLabel").pack(anchor="w", pady=(0, 6))
-        form = ttk.Frame(left, style="Card.TFrame")
+        # 左栏分两页：搜索专辑和处理队列，标题即页签；队列放在这里，右侧曲目表的宽度不受影响。
+        tabs = ttk.Frame(left, style="Card.TFrame")
+        tabs.pack(fill="x", pady=(0, 6))
+        self.page_tabs = {}
+        for column, (page, text, command) in enumerate((
+            ("search", tr("匹配专辑资料"), self._show_search_page),
+            ("queue", self._queue_button_text(), self._show_queue_page),
+        )):
+            label = ttk.Label(tabs, text=text, style="Title.Card.TLabel", cursor="hand2")
+            label.grid(row=0, column=column, sticky="w", padx=(0, self._px(18)))
+            label.bind("<Button-1>", lambda _event, show=command: show())
+            bar = tk.Frame(tabs, height=self._px(2), bg=ACCENT)
+            bar.grid(row=1, column=column, sticky="ew", padx=(0, self._px(18)), pady=(self._px(2), 0))
+            self.page_tabs[page] = (label, bar)
+        search_page = self.search_page = ttk.Frame(left, style="Card.TFrame")
+        search_page.pack(fill="both", expand=True)
+        self.queue_panel = QueuePanel(left, self)
+        self.left_page = "search"
+        self._update_page_tabs()
+        form = ttk.Frame(search_page, style="Card.TFrame")
         form.pack(fill="x")
         form.columnconfigure(1, weight=1)
         album_label = ttk.Label(form, text=tr("专辑名称"), style="Card.TLabel")
         self.album_entry = ttk.Entry(form, textvariable=self.album_var)
         artist_label = ttk.Label(form, text=tr("歌手名称"), style="Card.TLabel")
-        artist_entry = ttk.Entry(form, textvariable=self.artist_var)
+        artist_entry = self.artist_entry = ttk.Entry(form, textvariable=self.artist_var)
         source_label = ttk.Label(form, text=tr("曲库来源"), style="Card.TLabel")
         self.metadata_source_combo = ttk.Combobox(
             form,
@@ -89,7 +119,7 @@ class LayoutMixin:
             SOURCE_ITUNES: (region_label, self.region_combo),
         }
 
-        search_row = ttk.Frame(left, style="Card.TFrame")
+        search_row = ttk.Frame(search_page, style="Card.TFrame")
         search_row.pack(fill="x", pady=(0, 8))
         for column in range(3):
             # 搜索按钮的文字随曲库来源变化（如“搜索 MusicBrainz”），给它更宽的一列。
@@ -102,12 +132,12 @@ class LayoutMixin:
         self.clear_button.grid(row=0, column=2, sticky="ew", padx=4)
         self._metadata_source_changed()
 
-        caption_row = ttk.Frame(left, style="Card.TFrame")
+        caption_row = ttk.Frame(search_page, style="Card.TFrame")
         caption_row.pack(fill="x", pady=(0, 5))
         ttk.Label(caption_row, text=tr("搜索结果 · 选择后自动载入曲目"), style="Muted.Card.TLabel").pack(side="left")
         self._info_badge(caption_row, lambda: source_hint(self.metadata_source_var.get())).pack(side="right")
         results_panel = RoundedPanel(
-            left,
+            search_page,
             padding=self._px(3),
             height=self._px(140),
             radius=self._px(7),
@@ -178,13 +208,18 @@ class LayoutMixin:
 
         track_tools = ttk.Frame(right, style="Card.TFrame")
         track_tools.pack(fill="x", pady=(0, 4))
-        ttk.Label(track_tools, textvariable=self.match_var, style="Match.Card.TLabel").pack(side="left", fill="x", expand=True)
+        # 只占按钮剩下的宽度并按实际宽度换行；否则较长的说明（如英文界面）会把右侧按钮挤出窗口。
+        match_label = ttk.Label(track_tools, textvariable=self.match_var, style="Match.Card.TLabel", width=1, justify="left")
+        match_label.pack(side="left", fill="x", expand=True)
+        match_label.bind("<Configure>", lambda event: match_label.configure(wraplength=max(1, event.width)))
         self.align_button = ttk.Button(track_tools, text=tr("时长匹配"), command=self._smart_match_missing)
         self.insert_button = ttk.Button(track_tools, text=tr("插入缺曲"), command=self._insert_missing_track)
         self.up_button = ttk.Button(track_tools, text=tr("上移"), width=6, command=lambda: self._move_source(-1))
         self.up_button.pack(side="left", padx=2)
         ttk.Button(track_tools, text=tr("下移"), width=6, command=lambda: self._move_source(1)).pack(side="left", padx=2)
-        ttk.Button(track_tools, text=tr("编辑曲目"), width=9, command=self._edit_track).pack(side="left", padx=(2, 0))
+        ttk.Button(track_tools, text=tr("编辑曲目"), width=9, command=self._edit_track).pack(side="left", padx=2)
+        self.undo_button = ttk.Button(track_tools, text=tr("撤销"), width=6, command=self._undo, state="disabled")
+        self.undo_button.pack(side="left", padx=(2, 0))
         # 提示内容随自定义快捷键变化，每次显示时重新生成。
         self._info_badge(track_tools, self._track_hint_text).pack(side="left", padx=(self._px(8), 0))
 
@@ -198,9 +233,9 @@ class LayoutMixin:
         )
         tracks_frame = tracks_panel.content
         tracks_panel.pack(fill="both", expand=True)
-        track_columns = ("preview", "number", "source", "title", "artist", "duration")
+        track_columns = ("preview", "number", "source", "title", "artist", "duration", "status")
         self.tracks_tree = ttk.Treeview(tracks_frame, columns=track_columns, show="headings", selectmode="browse", height=5)
-        headings = {"preview": tr("试听"), "number": tr("曲序"), "source": tr("本地音轨"), "title": tr("写入的歌曲名"), "artist": tr("歌手"), "duration": tr("时长")}
+        headings = {"preview": tr("试听"), "number": tr("曲序"), "source": tr("本地音轨"), "title": tr("写入的歌曲名"), "artist": tr("歌手"), "duration": tr("时长"), "status": tr("核对")}
         for key, value in headings.items():
             self.tracks_tree.heading(key, text=value)
         self.tracks_tree.column("preview", width=self._px(48), anchor="center", stretch=False)
@@ -209,19 +244,36 @@ class LayoutMixin:
         self.tracks_tree.column("title", width=self._px(190))
         self.tracks_tree.column("artist", width=self._px(125))
         self.tracks_tree.column("duration", width=self._px(58), anchor="center", stretch=False)
+        self.tracks_tree.column("status", width=self._px(96), anchor="w", stretch=False)
         self.tracks_tree.tag_configure("playing", background="#EAE6FF", foreground=ACCENT_DARK)
         self.tracks_tree.tag_configure("manual", background="#F0EBFF", foreground=ACCENT_DARK)
         self.tracks_tree.tag_configure("auto-manual", background="#FFF0D9", foreground="#8B5100")
         self.tracks_tree.tag_configure("duration-warning", background="#FFF3DF")
-        track_scroll = ttk.Scrollbar(tracks_frame, orient="vertical", command=self.tracks_tree.yview)
+        track_scroll = ttk.Scrollbar(
+            tracks_frame, orient="vertical", command=lambda *args: (self._finish_cell_edit(), self.tracks_tree.yview(*args))
+        )
         self.tracks_tree.configure(yscrollcommand=track_scroll.set)
         self.tracks_tree.pack(side="left", fill="both", expand=True)
         track_scroll.pack(side="right", fill="y")
         self.tracks_tree.bind("<Button-1>", self._track_clicked)
-        self.tracks_tree.bind("<Double-1>", lambda _event: self._edit_track())
+        self._build_empty_state(tracks_frame)
+        self.tracks_tree.bind("<Double-1>", self._track_double_clicked)
+        # 右键菜单：编辑、删除手动曲目、撤销；macOS 的触控板右键为 Button-2 或 Control+单击。
+        for sequence in ("<Button-3>",) if sys.platform != "darwin" else ("<Button-2>", "<Control-Button-1>"):
+            self.tracks_tree.bind(sequence, self._show_track_menu)
+        # 滚动或改变大小时行的位置会变，先结束正在进行的单元格编辑。
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Configure>"):
+            self.tracks_tree.bind(sequence, lambda _event: self._finish_cell_edit(), add="+")
         # 可自定义的快捷键：曲目表上的处理器先于 Treeview 自带的按键处理执行。
         self.tracks_tree.bind("<KeyPress>", self._on_table_key)
         self.root.bind("<KeyPress>", self._on_global_key)
+        # 撤销 / 重做是通用约定，不放进可自定义的快捷键；焦点在输入框里时交给输入框。
+        primary = "Command" if sys.platform == "darwin" else "Control"
+        for key in ("z", "Z"):
+            self.root.bind(f"<{primary}-{key}>", self._undo_key)
+        if sys.platform != "darwin":
+            for key in ("y", "Y"):
+                self.root.bind(f"<Control-{key}>", self._redo_key)
 
         output_panel = RoundedPanel(body, padding=self._px(9), radius=self._px(10), fit_height=True)
         output_card = output_panel.content
@@ -251,8 +303,6 @@ class LayoutMixin:
         self.convert_button.pack(side="right")
         self.enqueue_button = ttk.Button(action_row, text=tr("加入队列"), command=self._add_to_queue)
         self.enqueue_button.pack(side="right", padx=(0, self._px(8)))
-        self.queue_button = ttk.Button(action_row, text=tr("队列"), width=8, command=self._show_queue)
-        self.queue_button.pack(side="right", padx=(0, self._px(8)))
         self._format_changed()
 
         status_bar = ttk.Frame(self.root)
@@ -307,6 +357,7 @@ class LayoutMixin:
         )
         self.github_link.bind("<Button-1>", lambda _event: self._open_latest_release())
         self.update_dot.bind("<Button-1>", lambda _event: self._open_latest_release())
+        self._update_empty_state()
 
     def _build_header(self) -> None:
         header = tk.Frame(self.root, bg=HEADER, height=self._px(52))
@@ -341,6 +392,59 @@ class LayoutMixin:
         # 右侧留出间距，路径过长时不贴住格式说明；悬停可看完整路径。
         source_label.pack(side="left", fill="x", expand=True, padx=(0, self._px(20)))
         Tooltip(source_label, self.source_var.get, font=(self.ui_font, 10), wraplength=self._px(520), padding=(self._px(10), self._px(6)))
+
+    def _build_empty_state(self, parent) -> None:
+        """Guidance shown over the empty track table before the first import."""
+        empty = self.empty_state = ttk.Frame(parent, style="Card.TFrame")
+        tk.Label(empty, text="♪", bg=CARD, fg=ACCENT, font=(self.ui_semibold, 30)).pack()
+        title = tr("把 CD 音轨文件夹拖到这里") if self.drop_enabled else tr("导入一张 CD 开始")
+        ttk.Label(empty, text=title, style="Title.Card.TLabel").pack(pady=(self._px(2), self._px(4)))
+        ttk.Label(
+            empty,
+            text=tr("支持 WAV、FLAC、APE 单曲和 CUE 整轨；文件里有专辑资料时会自动搜索曲库。"),
+            style="Muted.Card.TLabel",
+            justify="center",
+            wraplength=self._px(420),
+        ).pack()
+        ttk.Button(empty, text=tr("选择音轨文件夹"), style="Accent.TButton", command=self._import_wav).pack(pady=(self._px(12), 0))
+
+    def _update_empty_state(self) -> None:
+        empty = getattr(self, "empty_state", None)
+        if empty is None:
+            return
+        if self.sources or (self.album and self.album.tracks):
+            empty.place_forget()
+        else:
+            empty.place(in_=self.tracks_tree, relx=0.5, rely=0.55, anchor="center")
+
+    def _show_search_page(self) -> None:
+        self._show_left_page("search")
+
+    def _show_queue_page(self) -> None:
+        self._show_left_page("queue")
+
+    def _show_queue(self) -> None:
+        """The “show queue” shortcut: switches the left column to the queue, or back to the search."""
+        self._show_left_page("search" if self.left_page == "queue" else "queue")
+
+    def _show_left_page(self, page: str) -> None:
+        if page == self.left_page:
+            return
+        self.left_page = page
+        if page == "queue":
+            self.search_page.pack_forget()
+            self.queue_panel.frame.pack(fill="both", expand=True)
+            self.queue_panel.refresh()
+        else:
+            self.queue_panel.frame.pack_forget()
+            self.search_page.pack(fill="both", expand=True)
+        self._update_page_tabs()
+
+    def _update_page_tabs(self) -> None:
+        for page, (label, bar) in self.page_tabs.items():
+            active = page == self.left_page
+            label.configure(style="Title.Card.TLabel" if active else "Tab.Card.TLabel")
+            bar.configure(bg=ACCENT if active else CARD)
 
     def _info_badge(self, parent, text) -> ttk.Label:
         """An ⓘ that shows a hint while hovered or after a click; ``text`` may be a callable."""

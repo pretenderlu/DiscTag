@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import io
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 
 from PIL import Image, ImageOps, ImageTk
 
@@ -74,7 +74,7 @@ class CoverMixin:
             self._show_cover(self.cover_data)
             self.status_var.set(tr("已使用本地封面"))
         except OSError as exc:
-            messagebox.showerror(tr("封面读取失败"), str(exc), parent=self.root)
+            self._notify(tr("封面读取失败"), str(exc), "error")
 
     def _show_cover(self, data: bytes) -> None:
         image = Image.open(io.BytesIO(data)).convert("RGB")

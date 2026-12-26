@@ -13,6 +13,7 @@ from tkinter import messagebox
 
 from . import i18n, shortcuts
 from .discogs import DiscogsClient
+from .editing import EditHistory
 from .i18n import tr
 from .itunes import COVER_SIZES, ITunesClient
 from .jobs import ConversionJob, JobQueue
@@ -32,24 +33,25 @@ from .ui.common import (
     _settings_path,
 )
 from .ui.cover import CoverMixin
+from .ui.dropping import DropMixin, create_root
 from .ui.easter_egg import EasterEggMixin
 from .ui.keyboard import KeyboardMixin
 from .ui.layout import LayoutMixin
+from .ui.notice import NoticeMixin
 from .ui.processing import ProcessingMixin
-from .ui.queue_window import QueueWindow
 from .ui.theme import ThemeMixin
 from .ui.tracks import TracksMixin
 from .ui.updates import UpdateMixin
 from .windowing import apply_native_window_style, configure_native_window, plan_window, work_area
 
 
-class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksMixin, CatalogMixin, CoverMixin, ProcessingMixin, UpdateMixin):
+class DiscTagApp(KeyboardMixin, NoticeMixin, DropMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksMixin, CatalogMixin, CoverMixin, ProcessingMixin, UpdateMixin):
     def __init__(self):
         self.ui_font = "SF Pro Text" if sys.platform == "darwin" else "Segoe UI"
         self.ui_semibold = "SF Pro Display" if sys.platform == "darwin" else "Segoe UI Semibold"
         self.cjk_font = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei UI"
         self._enable_dpi_awareness()
-        self.root = tk.Tk()
+        self.root = create_root()
         try:
             self.root.attributes("-alpha", 0.0)
         except tk.TclError:
@@ -85,6 +87,9 @@ class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksM
         self.loaded_result_iid: str | None = None
         self._restoring_result_selection = False
         self.metadata_dirty = False
+        # 曲目表的撤销记录，以及正在表格内编辑的单元格（输入框、行号、字段）。
+        self.history = EditHistory()
+        self._cell_editor = None
         self.cover_data: bytes | None = None
         self.cover_preview = None
         self.icon_image = None
@@ -97,7 +102,6 @@ class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksM
         self.job_queue = JobQueue()
         self.queue_run_jobs: list[ConversionJob] = []
         self.current_job: ConversionJob | None = None
-        self.queue_window: QueueWindow | None = None
         self.conversion_thread: threading.Thread | None = None
         self._ui_queue: queue.SimpleQueue = queue.SimpleQueue()
         self.icon_click_count = 0
@@ -141,6 +145,7 @@ class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksM
         self.progress_var = tk.DoubleVar(value=0)
         self._configure_styles()
         self._load_icon()
+        self._enable_drop()
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(50, self._drain_ui_queue)
@@ -244,9 +249,7 @@ class DiscTagApp(KeyboardMixin, ThemeMixin, LayoutMixin, EasterEggMixin, TracksM
     def _switch_language(self) -> None:
         target = "en" if i18n.language() == "zh" else "zh"
         if self.converting or self.updating or self.job_queue.pending_count():
-            messagebox.showwarning(
-                tr("无法切换语言"), tr("请等待处理完成、队列清空后再切换语言。"), parent=self.root
-            )
+            self._notify(tr("无法切换语言"), tr("请等待处理完成、队列清空后再切换语言。"))
             return
         # 提示用目标语言书写，方便看不懂当前界面语言的用户确认。
         prompt = "Switch DiscTag to English? DiscTag will restart." if target == "en" else "切换为中文界面？DiscTag 将重新启动。"

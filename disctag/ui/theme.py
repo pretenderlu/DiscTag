@@ -27,6 +27,7 @@ class ThemeMixin:
         style.configure("Card.TLabel", background=CARD, foreground=INK, font=(self.ui_font, 11))
         style.configure("Muted.Card.TLabel", background=CARD, foreground=MUTED, font=(self.ui_font, 10))
         style.configure("Title.Card.TLabel", background=CARD, foreground=INK, font=(self.ui_semibold, 13))
+        style.configure("Tab.Card.TLabel", background=CARD, foreground=MUTED, font=(self.ui_semibold, 13))
         style.configure("Match.Card.TLabel", background=CARD, foreground=MUTED, font=(self.ui_font, 10))
         style.configure("Info.Card.TLabel", background=CARD, foreground=ACCENT, font=(self.ui_font, 12))
         style.configure(
@@ -39,6 +40,8 @@ class ThemeMixin:
             padding=self._px(5),
         )
         style.map("TEntry", bordercolor=[("focus", ACCENT)], fieldbackground=[("focus", CARD)])
+        # 曲目表内直接编辑时覆盖在单元格上的输入框，内边距小，才能放进一行。
+        style.configure("Cell.TEntry", padding=(self._px(6), 0))
         style.configure(
             "TCombobox",
             fieldbackground="#F8F9FC",

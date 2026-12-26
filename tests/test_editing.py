@@ -7,12 +7,16 @@ from disctag.editing import (
     can_insert,
     default_insert_position,
     delete_manual_track,
+    EditHistory,
     duration_mismatch,
+    edit_track_field,
     fill_missing_by_duration,
+    format_offset,
     insert_manual_track,
     manual_tracks,
     match_status,
     track_label,
+    track_status,
 )
 from disctag.models import AlbumMetadata, TrackMetadata, renumber_tracks
 
@@ -177,5 +181,75 @@ class InfoTests(unittest.TestCase):
         self.assertEqual(match_status(2, None, 0), "已导入 2 首 · 尚未匹配专辑")
         self.assertEqual(match_status(4, record, 0), "本地多 2 首 · 请对照实体 CD，使用时长匹配或插入缺曲")
         self.assertEqual(match_status(1, record, 0), "本地少 1 首 · 请核对实体 CD 版本或重新匹配")
-        self.assertEqual(match_status(2, record, 1), "2 首已对应 · 双击或回车编辑 / 上下移动 · 橙行时长不同")
-        self.assertEqual(match_status(2, record, 0), "2 首已对应 · 双击或回车编辑 / 上下移动")
+        self.assertEqual(match_status(2, record, 1), "2 首已对应 · 双击歌曲名或歌手即可修改 · 1 首时长相差超过 10 秒（⚠）")
+        self.assertEqual(match_status(2, record, 0), "2 首已对应 · 双击歌曲名或歌手即可修改")
+
+
+class TrackStatusTests(unittest.TestCase):
+    def test_offset_format(self):
+        self.assertEqual(format_offset(12_400), "+12s")
+        self.assertEqual(format_offset(-65_000), "−1:05")
+        self.assertEqual(format_offset(0), "+0s")
+
+    def test_status_says_what_the_row_colour_shows(self):
+        online = track(duration_ms=60_000)
+        self.assertEqual(track_status(60.0, online, True, False), "")
+        self.assertEqual(track_status(60.0, online, True, True), "✓")
+        self.assertEqual(track_status(70.0, online, True, True), "✓")
+        self.assertEqual(track_status(72.0, online, True, True), "⚠ +12s")
+        self.assertEqual(track_status(None, online, True, True), "")
+        self.assertEqual(track_status(60.0, track(), True, True), "")
+        self.assertEqual(track_status(60.0, None, True, True), "多出本地")
+        self.assertEqual(track_status(None, online, False, True), "缺本地音轨")
+        self.assertEqual(track_status(60.0, track(origin="manual"), True, True), "✎ 手动")
+        self.assertEqual(track_status(60.0, track(origin="auto-manual"), True, True), "? 待确认")
+
+
+class EditTrackFieldTests(unittest.TestCase):
+    def test_title_edit_confirms_a_placeholder(self):
+        placeholder = track("待确认曲目 02", origin="auto-manual")
+        self.assertFalse(edit_track_field(placeholder, "title", " 待确认曲目 02 ", "Artist"))
+        self.assertEqual(placeholder.origin, "auto-manual")
+        self.assertTrue(edit_track_field(placeholder, "title", " Real Song ", "Artist"))
+        self.assertEqual((placeholder.title, placeholder.origin), ("Real Song", "manual"))
+
+    def test_blank_title_is_refused_and_blank_artist_falls_back(self):
+        song = track("Song")
+        with self.assertRaises(EditError):
+            edit_track_field(song, "title", "  ", "Artist")
+        self.assertEqual(song.title, "Song")
+        song.artist = "Guest"
+        self.assertTrue(edit_track_field(song, "artist", "", "Band"))
+        self.assertEqual(song.artist, "Band")
+        self.assertFalse(edit_track_field(song, "artist", "Band", "Band"))
+
+
+class EditHistoryTests(unittest.TestCase):
+    def test_undo_redo_and_new_edit_drops_redo(self):
+        history = EditHistory()
+        self.assertIsNone(history.undo("now"))
+        history.record("a")
+        history.record("b")
+        self.assertEqual(history.undo("c"), "b")
+        self.assertEqual(history.undo("b"), "a")
+        self.assertFalse(history.can_undo)
+        self.assertEqual(history.redo("a"), "b")
+        self.assertTrue(history.can_redo)
+        history.record("b2")
+        self.assertFalse(history.can_redo)
+        history.clear()
+        self.assertFalse(history.can_undo or history.can_redo)
+
+    def test_history_is_bounded(self):
+        history = EditHistory()
+        for state in range(EditHistory.LIMIT + 10):
+            history.record(state)
+        states = []
+        while (state := history.undo(None)) is not None:
+            states.append(state)
+        self.assertEqual(len(states), EditHistory.LIMIT)
+        self.assertEqual(states[-1], 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

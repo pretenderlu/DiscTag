@@ -107,6 +107,31 @@ def delete_manual_track(album: AlbumMetadata, index: int) -> bool:
     return True
 
 
+def edit_track_field(track: TrackMetadata, field: str, value: str, album_artist: str) -> bool:
+    """Applies an edit from the track table; returns whether anything changed.
+
+    A blank title is refused. A blank artist falls back to the album artist. Changing the placeholder title of a
+    track filled in by duration confirms it.
+    """
+    value = value.strip()
+    if field == "title":
+        if not value:
+            raise EditError(tr("歌曲名不能为空。"))
+        if value == track.title:
+            return False
+        track.title = value
+        if track.origin == "auto-manual":
+            track.origin = "manual"
+        return True
+    if field != "artist":
+        raise ValueError(field)
+    value = value or album_artist
+    if value == track.artist:
+        return False
+    track.artist = value
+    return True
+
+
 def track_label(track: TrackMetadata | None, index: int) -> str:
     if track and track.disc_count > 1:
         return f"{track.disc_number}-{track.track_number:02d}"
@@ -122,6 +147,72 @@ def duration_mismatch(local_seconds: float | None, track: TrackMetadata | None) 
         and track.duration_ms
         and abs(local_seconds * 1000 - track.duration_ms) > DURATION_WARNING_MS
     )
+
+
+def format_offset(milliseconds: float) -> str:
+    """Signed duration difference for the track table, e.g. ``+12s`` or ``−1:05``."""
+    seconds = round(milliseconds / 1000)
+    sign = "+" if seconds >= 0 else "−"
+    seconds = abs(seconds)
+    return f"{sign}{seconds // 60}:{seconds % 60:02d}" if seconds >= 60 else f"{sign}{seconds}s"
+
+
+def track_status(local_seconds: float | None, track: TrackMetadata | None, has_source: bool, has_album: bool) -> str:
+    """Text for the track table's status column; it says in words what the row colour shows."""
+    if not has_album:
+        return ""
+    if track is None:
+        return tr("多出本地")
+    if not has_source:
+        return tr("缺本地音轨")
+    if track.origin == "manual":
+        return tr("✎ 手动")
+    if track.origin == "auto-manual":
+        return tr("? 待确认")
+    if local_seconds is None or not track.duration_ms:
+        return ""
+    if duration_mismatch(local_seconds, track):
+        return f"⚠ {format_offset(local_seconds * 1000 - track.duration_ms)}"
+    return "✓"
+
+
+class EditHistory:
+    """Undo and redo for track-table edits, as snapshots of whatever state the caller passes in."""
+
+    LIMIT = 50
+
+    def __init__(self) -> None:
+        self._undo: list[object] = []
+        self._redo: list[object] = []
+
+    def record(self, state: object) -> None:
+        self._undo.append(state)
+        del self._undo[:-self.LIMIT]
+        self._redo.clear()
+
+    def undo(self, current: object) -> object | None:
+        if not self._undo:
+            return None
+        self._redo.append(current)
+        return self._undo.pop()
+
+    def redo(self, current: object) -> object | None:
+        if not self._redo:
+            return None
+        self._undo.append(current)
+        return self._redo.pop()
+
+    def clear(self) -> None:
+        self._undo.clear()
+        self._redo.clear()
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._redo)
 
 
 def album_info_text(album: AlbumMetadata, region: str) -> str:
@@ -142,5 +233,5 @@ def match_status(source_count: int, album: AlbumMetadata | None, duration_warnin
         return tr("本地多 {0} 首 · 请对照实体 CD，使用时长匹配或插入缺曲", source_count - len(album.tracks))
     if source_count < len(album.tracks):
         return tr("本地少 {0} 首 · 请核对实体 CD 版本或重新匹配", len(album.tracks) - source_count)
-    warning = tr(" · 橙行时长不同") if duration_warnings else ""
-    return tr("{0} 首已对应 · 双击或回车编辑 / 上下移动{1}", source_count, warning)
+    warning = tr(" · {0} 首时长相差超过 10 秒（⚠）", duration_warnings) if duration_warnings else ""
+    return tr("{0} 首已对应 · 双击歌曲名或歌手即可修改{1}", source_count, warning)

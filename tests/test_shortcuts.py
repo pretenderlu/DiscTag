@@ -140,7 +140,7 @@ class DisplayTests(unittest.TestCase):
 class WindowEscapeTests(unittest.TestCase):
     def app(self):
         return SimpleNamespace(_px=lambda value: value, root=Mock(), shortcut_map=sc.load({}, "win32"),
-                               shortcut_window=None, queue_window=None, job_queue=Mock(jobs=[]),
+                               shortcut_window=None, job_queue=Mock(jobs=[]),
                                converting=False, updating=False)
 
     def escape_handler(self, window):
@@ -158,17 +158,6 @@ class WindowEscapeTests(unittest.TestCase):
         self.escape_handler(window)(object())
         window.window.destroy.assert_called_once()
         self.assertIsNone(app.shortcut_window)
-
-    def test_escape_closes_queue_window(self):
-        from disctag.ui import queue_window
-
-        app = self.app()
-        with patch.object(queue_window, "tk"), patch.object(queue_window, "ttk"),                 patch.object(queue_window.QueueWindow, "refresh"):
-            window = queue_window.QueueWindow(app)
-        app.queue_window = window
-        self.escape_handler(window)(object())
-        window.window.destroy.assert_called_once()
-        self.assertIsNone(app.queue_window)
 
     def test_escape_in_recorder_only_closes_recorder(self):
         from disctag.ui import shortcut_window

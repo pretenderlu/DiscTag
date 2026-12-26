@@ -12,7 +12,7 @@ from mutagen.mp3 import MP3
 from mutagen.wave import WAVE
 from PIL import Image
 
-from disctag.audio import AudioError, convert_album, find_ffmpeg, output_directory, output_path
+from disctag.audio import AudioError, convert_album, find_ffmpeg, output_directory, output_path, read_album_tags
 from disctag.models import AlbumMetadata, TrackMetadata
 from disctag.sources import SourceTrack
 
@@ -444,3 +444,27 @@ class CueImageTests(unittest.TestCase):
             "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-c:a", "flac", "-compression_level", "5",
             str(self.root / "a.flac"),
         ])
+
+class ReadAlbumTagsTests(unittest.TestCase):
+    def test_reads_album_details_from_wav_id3(self):
+        from mutagen.id3 import TALB, TCON, TDRC, TPE1
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "01.wav"
+            write_wav(path)
+            self.assertEqual(read_album_tags(path), {"album": "", "artist": "", "date": "", "genre": ""})
+            audio = WAVE(path)
+            audio.add_tags()
+            for frame in (TALB(encoding=3, text="专辑"), TPE1(encoding=3, text="歌手"), TDRC(encoding=3, text="2003"),
+                          TCON(encoding=3, text="Pop")):
+                audio.tags.add(frame)
+            audio.save()
+            self.assertEqual(read_album_tags(path), {"album": "专辑", "artist": "歌手", "date": "2003", "genre": "Pop"})
+
+    def test_unreadable_or_unsupported_files_give_empty_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broken = Path(directory) / "01.flac"
+            broken.write_bytes(b"not a flac")
+            for path in (broken, Path(directory) / "missing.ape", Path(directory) / "x.mp3"):
+                with self.subTest(path=path.name):
+                    self.assertEqual(set(read_album_tags(path).values()), {""})

@@ -223,6 +223,46 @@ def _trim_filter(start: int, end: int | None) -> str:
     return f"{trim},asetpts=PTS-STARTPTS"
 
 
+def read_album_tags(path: Path) -> dict[str, str]:
+    """Album, artist, date and genre already written in a source file; empty strings for whatever is missing.
+
+    Rips from EAC, XLD and similar tools usually carry these, which is enough to search the catalogs right away.
+    """
+    keys = {"album": ("album", "TALB"), "artist": ("albumartist", "TPE2"), "date": ("date", "TDRC"), "genre": ("genre", "TCON")}
+    found = dict.fromkeys(keys, "")
+    try:
+        suffix = path.suffix.lower()
+        if suffix == ".flac":
+            tags = FLAC(path).tags
+        elif suffix == ".ape":
+            tags = MonkeysAudio(path).tags
+        elif suffix == ".wav":
+            tags = WAVE(path).tags
+        else:
+            return found
+    except (MutagenError, OSError, ValueError):
+        return found
+    if tags is None:
+        return found
+
+    def first(name: str) -> str:
+        try:
+            value = tags[name]
+        except (KeyError, ValueError):
+            return ""
+        values = getattr(value, "text", value)
+        if isinstance(values, (list, tuple)):
+            values = values[0] if values else ""
+        return str(values).strip()
+
+    for field, (vorbis, id3) in keys.items():
+        # FLAC 用 Vorbis 注释、APE 用 APEv2（两者键名不区分大小写），WAV 用 ID3 帧。
+        found[field] = first(id3) if suffix == ".wav" else first(vorbis)
+    if not found["artist"]:
+        found["artist"] = first("TPE1") if suffix == ".wav" else first("artist")
+    return found
+
+
 def clean_track_title(path: Path) -> str:
     title = re.sub(r"^\s*\d+\s*[-._ ]+\s*", "", path.stem).strip()
     return title or path.stem
