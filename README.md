@@ -2,7 +2,7 @@
 
 DiscTag 是一款 Windows 与 macOS 桌面工具，用于整理 CD 抓轨后的音轨文件。支持 WAV、FLAC、APE 单曲与 CUE 整轨导入，可以直接输出 WAV（不转码），也可以转换为 FLAC 或 MP3，并写入专辑资料与封面。
 
-项目地址：[github.com/pretenderlu/DiscTag](https://github.com/pretenderlu/DiscTag)
+项目地址：[github.com/pretenderlu/DiscTag](https://github.com/pretenderlu/DiscTag)（国内镜像：[cnb.cool/pretenderlu/DiscTag](https://cnb.cool/pretenderlu/DiscTag)）
 
 当前版本：**v2.4.2**
 
@@ -17,7 +17,7 @@ DiscTag 是一款 Windows 与 macOS 桌面工具，用于整理 CD 抓轨后的�
 - 导入音轨后搜索 iTunes / Apple Music，会自动用本地音轨时长核对排名靠前的候选版本：时长吻合的版本排在最前并标记 ✓，可按时长补出缺曲的版本标记 ≈。
 - 自动下载专辑资料与封面，也可使用本地封面。
 - 一键清除专辑资料并保留已导入音轨，过期搜索不会覆盖清除后的状态。
-- 启动时后台检查 GitHub 最新 Release，发现更新时显示圆点；Windows 可自动下载并安装更新，macOS 可跳转到发布页。
+- 启动时后台检查最新 Release，GitHub 无法访问或受限时改查 CNB 镜像，发现更新时显示圆点；Windows 可自动下载并安装更新，macOS 可跳转到发布页。
 - 封面分辨率可设置 600、1200、2400、3000 像素上限，决定 cover.jpg 的尺寸，自动降级下载并显示实际尺寸，不放大低清图片；嵌入选项支持不嵌入（仅保存 cover.jpg）、500 × 500、800 × 800、1000 × 1000 或同 cover.jpg。
 - 本地与在线曲目数量不一致时，可按 CD 曲序手动插入缺曲。
 - 根据整张专辑的曲目时长智能对齐，自动标记缺失位置，等待用户按实体 CD 曲目表确认。
@@ -35,9 +35,11 @@ DiscTag 是一款 Windows 与 macOS 桌面工具，用于整理 CD 抓轨后的�
 
 [下载 Releases](https://github.com/pretenderlu/DiscTag/releases)
 
+国内用户也可以从 CNB 镜像下载，文件与 GitHub 相同：[CNB Releases](https://cnb.cool/pretenderlu/DiscTag/-/releases)
+
 Windows 用户可运行 `DiscTagSetup-v2.4.2.exe` 完成安装，默认安装到 `%LOCALAPPDATA%\Programs\DiscTag`，不需要管理员权限。安装器会创建开始菜单快捷方式，也可选择桌面快捷方式。也提供免安装 ZIP，解压后运行 `DiscTag.exe` 并保留 `_internal` 目录。
 
-Windows 版启动时会检查 GitHub 最新 Release。发现新版本后，右下角显示圆点，点击圆点或版本号可自动下载、校验并安装更新，安装完成后自动重启应用。macOS 点击后跳转到最新发布页。
+Windows 版启动时会检查 GitHub 最新 Release，GitHub 无法访问或请求受限时改查 CNB 镜像。发现新版本后，右下角显示圆点，点击圆点或版本号可自动下载、校验并安装更新，安装完成后自动重启应用；中文界面优先从 CNB 下载，英文界面优先从 GitHub 下载，一处失败时自动换另一处，两处都按同一个 SHA-256 校验。macOS 点击后跳转到最新发布页。
 
 macOS 构建使用 ad-hoc 签名，未经过 Apple Developer ID 签名和公证，首次打开时 macOS 会提示无法验证开发者。放行方法（只需一次）：
 

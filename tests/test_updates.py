@@ -67,6 +67,172 @@ class UpdateTests(unittest.TestCase):
                    return_value=payload_response(release("v9.9.9", prerelease=True))):
             self.assertIsNone(check_for_updates("1.6.5"))
 
+    @staticmethod
+    def rate_limited(status=403):
+        response = Mock(status_code=status)
+        response.raise_for_status.side_effect = requests.HTTPError(f"{status}", response=response)
+        return response
+
+    @staticmethod
+    def redirect(location):
+        return Mock(status_code=302, headers={"Location": location})
+
+    def test_rate_limited_api_falls_back_to_release_page(self):
+        page = "https://github.com/pretenderlu/DiscTag/releases/tag/v9.9.9"
+        for status in (403, 429):
+            with self.subTest(status=status), \
+                    patch("disctag.updates.requests.get", return_value=self.rate_limited(status)), \
+                    patch("disctag.updates.requests.head", return_value=self.redirect(page)) as head:
+                info = check_for_updates("1.6.5")
+            self.assertEqual(head.call_args.args[0], "https://github.com/pretenderlu/DiscTag/releases/latest")
+            self.assertFalse(head.call_args.kwargs["allow_redirects"])
+            self.assertEqual((info.version, info.url), ("v9.9.9", page))
+            # 跳转地址里没有 sha256，只能打开发布页，不能在应用内直接安装。
+            self.assertEqual((info.download_url, info.sha256), ("", ""))
+
+    def test_release_page_fallback_ignores_old_or_unexpected_redirects(self):
+        for location in (
+            "https://github.com/pretenderlu/DiscTag/releases/tag/v1.6.5",
+            "https://github.com/pretenderlu/DiscTag/releases",
+            "https://github.com/someone/else/releases/tag/v9.9.9",
+            "https://github.com/pretenderlu/DiscTag/releases/tag/v9.9.9/extra",
+            "",
+        ):
+            with self.subTest(location=location), \
+                    patch("disctag.updates.requests.get", return_value=self.rate_limited()), \
+                    patch("disctag.updates.requests.head", return_value=self.redirect(location)):
+                self.assertIsNone(check_for_updates("1.6.5"))
+
+    def test_other_api_errors_do_not_use_release_page(self):
+        with patch("disctag.updates.requests.get", return_value=self.rate_limited(500)), \
+                patch("disctag.updates.requests.head") as head:
+            with self.assertRaises(requests.HTTPError):
+                check_for_updates("1.6.5")
+        head.assert_not_called()
+
+    @staticmethod
+    def mirror_release(tag="v9.9.9", name="DiscTagSetup-v9.9.9.exe", path=None, algo="sha256"):
+        return {
+            "tag_ref": "refs/tags/" + tag,
+            "is_draft": False,
+            "is_prerelease": False,
+            "body": "镜像说明",
+            "assets": [{
+                "name": name,
+                "size_in_byte": 123,
+                "hash_algo": algo,
+                "hash_value": DIGEST,
+                "path": path or f"/pretenderlu/DiscTag/-/releases/download/{tag}/{name}",
+            }],
+        }
+
+    @staticmethod
+    def routed(github, mirror):
+        """A requests.get stand-in that answers GitHub API and CNB requests separately."""
+        def get(url, **kwargs):
+            reply = github if url.startswith("https://api.github.com/") else mirror
+            if isinstance(reply, Exception):
+                raise reply
+            if isinstance(reply, dict):
+                return payload_response(reply)
+            return reply
+        return get
+
+    def test_github_result_offers_the_cnb_mirror(self):
+        with patch("disctag.updates.requests.get", return_value=payload_response(release("v9.9.9"))):
+            info = check_for_updates("1.6.5")
+        self.assertEqual(info.mirror_url, "https://cnb.cool/pretenderlu/DiscTag/-/releases/download/v9.9.9/DiscTagSetup-x.exe")
+
+    def test_unreachable_github_falls_back_to_cnb_mirror(self):
+        get = self.routed(requests.ConnectionError("blocked"), self.mirror_release())
+        with patch("disctag.updates.requests.get", side_effect=get) as mock_get, \
+                patch("disctag.updates.requests.head") as head:
+            info = check_for_updates("1.6.5")
+        mirror_call = mock_get.call_args_list[1]
+        self.assertEqual(mirror_call.args[0], "https://cnb.cool/pretenderlu/DiscTag/-/releases/latest")
+        self.assertEqual(mirror_call.kwargs["headers"]["Accept"], "application/vnd.cnb.web+json")
+        head.assert_not_called()
+        self.assertEqual(info.version, "v9.9.9")
+        self.assertEqual(info.url, "https://cnb.cool/pretenderlu/DiscTag/-/releases/tag/v9.9.9")
+        self.assertEqual(info.download_url, "https://cnb.cool/pretenderlu/DiscTag/-/releases/download/v9.9.9/DiscTagSetup-v9.9.9.exe")
+        self.assertEqual(info.mirror_url, "https://github.com/pretenderlu/DiscTag/releases/download/v9.9.9/DiscTagSetup-v9.9.9.exe")
+        self.assertEqual((info.size, info.sha256, info.notes), (123, DIGEST, "镜像说明"))
+
+    def test_cnb_mirror_without_trusted_installer_only_links_the_page(self):
+        for release_record in (
+            self.mirror_release(algo="md5"),
+            self.mirror_release(path="/someone/else/-/releases/download/v9.9.9/DiscTagSetup-v9.9.9.exe"),
+            self.mirror_release(path="/pretenderlu/DiscTag/-/releases/download/../../x/DiscTagSetup-v9.9.9.exe"),
+            self.mirror_release(name="Other.exe"),
+        ):
+            with self.subTest(asset=release_record["assets"][0]), \
+                    patch("disctag.updates.requests.get", side_effect=self.routed(requests.Timeout(), release_record)):
+                info = check_for_updates("1.6.5")
+            self.assertEqual(info.version, "v9.9.9")
+            self.assertEqual((info.download_url, info.sha256, info.mirror_url), ("", "", ""))
+
+    def test_cnb_mirror_with_nothing_newer(self):
+        # GitHub 连不上、镜像也没有新版本时，不提示更新。
+        for record in (self.mirror_release(tag="v1.6.5"), {**self.mirror_release(), "is_prerelease": True}):
+            with self.subTest(record=record["tag_ref"]), \
+                    patch("disctag.updates.requests.get", side_effect=self.routed(requests.ConnectionError(), record)):
+                self.assertIsNone(check_for_updates("1.6.5"))
+
+    def test_rate_limited_github_prefers_mirror_then_release_page(self):
+        page = "https://github.com/pretenderlu/DiscTag/releases/tag/v9.9.9"
+        with patch("disctag.updates.requests.get", side_effect=self.routed(self.rate_limited(), self.mirror_release())), \
+                patch("disctag.updates.requests.head") as head:
+            info = check_for_updates("1.6.5")
+        head.assert_not_called()
+        self.assertEqual(info.sha256, DIGEST)
+        # 镜像尚未同步到新版本时，改用 GitHub 发布页的跳转地址。
+        with patch("disctag.updates.requests.get", side_effect=self.routed(self.rate_limited(), self.mirror_release(tag="v1.6.5"))), \
+                patch("disctag.updates.requests.head", return_value=self.redirect(page)):
+            info = check_for_updates("1.6.5")
+        self.assertEqual((info.version, info.url, info.download_url), ("v9.9.9", page, ""))
+
+    def test_unreachable_github_and_mirror_raise_the_github_error(self):
+        error = requests.ConnectionError("github down")
+        with patch("disctag.updates.requests.get", side_effect=self.routed(error, requests.ConnectionError("cnb down"))):
+            with self.assertRaises(requests.ConnectionError) as context:
+                check_for_updates("1.6.5")
+        self.assertIs(context.exception, error)
+
+    def mirrored_info(self, content):
+        return UpdateInfo("v9.9.9", "https://x", download_url="https://github.com/dl",
+                          mirror_url="https://cnb.cool/pretenderlu/DiscTag/-/releases/download/v9.9.9/setup.exe",
+                          sha256=hashlib.sha256(content).hexdigest())
+
+    def test_download_order_follows_interface_language(self):
+        content = b"installer-bytes"
+        info = self.mirrored_info(content)
+        for language, first in (("zh", info.mirror_url), ("en", info.download_url)):
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as directory, \
+                    patch("disctag.updates.i18n.language", return_value=language):
+                get = Mock(return_value=self.stream([content]))
+                self.download(info, get, directory)
+            self.assertEqual(get.call_args.args[0], first)
+
+    def test_download_skips_a_missing_mirror_and_uses_github(self):
+        # 刚发布时 CNB 可能还没同步完，镜像返回 404 时直接换 GitHub。
+        content = b"installer-bytes"
+        info = self.mirrored_info(content)
+        get = Mock(side_effect=[self.failing_response(404), self.stream([content])])
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("disctag.updates.i18n.language", return_value="zh"), \
+                patch("disctag.updates.time.sleep"):
+            result = self.download(info, get, directory)
+            self.assertEqual(result.read_bytes(), content)
+        self.assertEqual([call.args[0] for call in get.call_args_list], [info.mirror_url, info.download_url])
+
+    def test_download_fails_when_both_hosts_refuse(self):
+        info = self.mirrored_info(b"x")
+        get = Mock(return_value=self.failing_response(404))
+        with tempfile.TemporaryDirectory() as directory, patch("disctag.updates.time.sleep"):
+            with self.assertRaises(UpdateError):
+                self.download(info, get, directory)
+        self.assertEqual(get.call_count, 2)
+
     def download(self, info, get_mock, directory):
         destination = Path(directory) / "setup.exe"
         with patch("disctag.updates.requests.get", get_mock):
