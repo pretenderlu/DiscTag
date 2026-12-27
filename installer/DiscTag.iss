@@ -36,6 +36,12 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
 
+[InstallDelete]
+; 每次安装先整体删除 PyInstaller 的运行时目录，再装入新版本，避免旧版本留下的文件挡住新文件。
+; 例如 v2.0.1–v2.5.1 把图片装成了同名目录（_internal\assets\icon.png\icon.png），覆盖安装时新的 icon.png 写不进去。
+; 这个目录里只有程序文件，设置保存在 %APPDATA%\DiscTag。
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "..\dist\DiscTag\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

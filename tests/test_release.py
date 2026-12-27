@@ -74,6 +74,14 @@ class ResourcePathTests(unittest.TestCase):
                 self.assertLessEqual(set(REQUIRED_FILES), bundled)
                 self.assertIn("assets/easter-egg-preview.png", bundled)
 
+    def test_installer_replaces_the_runtime_folder(self):
+        """Upgrades must not keep files from the previous version: v2.0.1–v2.5.1 installed each image as a folder of
+        the same name, which made the next installer fail to write the image and stop."""
+        script = (PROJECT / "installer" / "DiscTag.iss").read_text(encoding="utf-8")
+        section = re.search(r"^\[InstallDelete\]\n(.*?)(?=^\[)", script, re.M | re.S)
+        self.assertIsNotNone(section)
+        self.assertIn('Type: filesandordirs; Name: "{app}\\_internal"', section.group(1))
+
     def test_build_check_reports_missing_files(self):
         sys.path.insert(0, str(PROJECT))
         try:
