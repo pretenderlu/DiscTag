@@ -19,8 +19,9 @@ a = Analysis(
     pathex=[str(project)],
     binaries=[(ffmpeg, "vendor")],
     datas=[
+        # 第二项是目标目录：文件会放到 assets/<文件名>。写成 assets/<文件名> 会多出一层同名目录。
         *(
-            (str(asset), f"assets/{asset.name}")
+            (str(asset), "assets")
             for asset in (project / "assets").iterdir()
             if sys.platform == "darwin" or asset.name not in {"icon.icns", "icon.svg"}
         ),

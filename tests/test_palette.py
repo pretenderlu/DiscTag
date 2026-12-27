@@ -24,7 +24,7 @@ TEXT_PAIRS = [
     ("warning_text", "warning_row"), ("warning_text", "notice_warning"),
     ("success", "card"), ("success", "notice_success"), ("danger", "card"), ("danger", "notice_error"),
     ("tooltip_text", "tooltip"),
-    ("header_text", "header"), ("header_muted", "header"), ("header_accent", "header"),
+    ("header_text", "header"), ("header_muted", "header"),
     ("header_text", "header_button"), ("header_text", "header_button_hover"),
 ]
 MUTED_PAIRS = [("muted", "background"), ("muted", "card"), ("muted", "field")]

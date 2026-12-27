@@ -73,7 +73,6 @@ class Palette:
     header: str
     header_text: str
     header_muted: str
-    header_accent: str
     header_button: str
     header_button_hover: str
     header_button_pressed: str
@@ -131,7 +130,6 @@ LIGHT = Palette(
     header="#1D1C31",
     header_text="#FFFFFF",
     header_muted="#BAB8D0",
-    header_accent="#BDB5FF",
     header_button="#34325A",
     header_button_hover="#403E6B",
     header_button_pressed="#2A2848",
@@ -189,7 +187,6 @@ DARK = Palette(
     header="#0E0D17",
     header_text="#FFFFFF",
     header_muted="#A9A7C4",
-    header_accent="#BDB5FF",
     header_button="#2A2944",
     header_button_hover="#36355A",
     header_button_pressed="#201F36",

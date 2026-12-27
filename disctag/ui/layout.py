@@ -408,14 +408,6 @@ class LayoutMixin:
             self.header_icon_label.pack(side="left", padx=(0, self._px(10)))
             self.header_icon_label.bind("<Button-1>", self._icon_clicked)
         tk.Label(header_content, text="DiscTag", bg=HEADER, fg=COLORS.header_text, font=(self.ui_semibold, 16)).pack(side="left")
-        # 先于导入按钮和来源放置：窗口变窄时格式说明保持完整，被截断的是来源路径。
-        tk.Label(
-            header_content,
-            text="WAV / FLAC / APE / CUE  →  WAV / FLAC / MP3",
-            bg=HEADER,
-            fg=COLORS.header_accent,
-            font=(self.ui_semibold, 10),
-        ).pack(side="right")
         ttk.Button(header_content, text=tr("选择音轨文件夹"), style="Header.TButton", command=self._import_wav).pack(
             side="left", padx=(self._px(22), self._px(12))
         )
@@ -427,8 +419,8 @@ class LayoutMixin:
             font=(self.ui_font, 10),
             anchor="w",
         )
-        # 右侧留出间距，路径过长时不贴住格式说明；悬停可看完整路径。
-        source_label.pack(side="left", fill="x", expand=True, padx=(0, self._px(20)))
+        # 路径过长时被截断，悬停可看完整路径。
+        source_label.pack(side="left", fill="x", expand=True)
         Tooltip(source_label, self.source_var.get, font=(self.ui_font, 10), wraplength=self._px(520), padding=(self._px(10), self._px(6)))
 
     def _build_empty_state(self, parent) -> None:
