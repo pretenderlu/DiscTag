@@ -33,6 +33,20 @@ from .queue_panel import QueuePanel
 from .tooltip import Tooltip
 
 
+# 空曲目表提示放不下时依次隐藏的部分：音符、说明、按钮（标题栏里另有导入按钮），最后才是标题。
+EMPTY_STATE_DROP_ORDER = (0, 2, 3, 1)
+
+
+def empty_state_parts(heights: list[int], gaps: list[int], available: int) -> list[int]:
+    """Indices of the empty-table guidance parts that fit in ``available`` pixels, top to bottom."""
+    shown = list(range(len(heights)))
+    for index in EMPTY_STATE_DROP_ORDER:
+        if sum(heights[i] + (gaps[i] if position else 0) for position, i in enumerate(shown)) <= available:
+            break
+        shown.remove(index)
+    return shown
+
+
 class LayoutMixin:
     def _build_ui(self) -> None:
         self._build_header()
@@ -420,17 +434,24 @@ class LayoutMixin:
     def _build_empty_state(self, parent) -> None:
         """Guidance shown over the empty track table before the first import."""
         empty = self.empty_state = ttk.Frame(parent, style="Card.TFrame")
-        tk.Label(empty, text="♪", bg=CARD, fg=ACCENT, font=(self.ui_semibold, 30)).pack()
-        title = tr("把 CD 音轨文件夹拖到这里") if self.drop_enabled else tr("导入一张 CD 开始")
-        ttk.Label(empty, text=title, style="Title.Card.TLabel").pack(pady=(self._px(2), self._px(4)))
-        ttk.Label(
+        icon = tk.Label(empty, text="♪", bg=CARD, fg=ACCENT, font=(self.ui_semibold, 30))
+        title = ttk.Label(
+            empty,
+            text=tr("把 CD 音轨文件夹拖到这里") if self.drop_enabled else tr("导入一张 CD 开始"),
+            style="Title.Card.TLabel",
+            justify="center",
+        )
+        hint = ttk.Label(
             empty,
             text=tr("支持 WAV、FLAC、APE 单曲和 CUE 整轨；文件里有专辑资料时会自动搜索曲库。"),
             style="Muted.Card.TLabel",
             justify="center",
-            wraplength=self._px(420),
-        ).pack()
-        ttk.Button(empty, text=tr("选择音轨文件夹"), style="Accent.TButton", command=self._import_wav).pack(pady=(self._px(12), 0))
+        )
+        button = ttk.Button(empty, text=tr("选择音轨文件夹"), style="Accent.TButton", command=self._import_wav)
+        # 自上而下的各部分，以及与上一个可见部分之间的间距。
+        self.empty_state_parts = ((icon, 0), (title, self._px(2)), (hint, self._px(4)), (button, self._px(12)))
+        self.empty_state_shown: list[int] | None = None
+        self.tracks_tree.bind("<Configure>", lambda _event: self._update_empty_state(), add="+")
 
     def _update_empty_state(self) -> None:
         empty = getattr(self, "empty_state", None)
@@ -438,8 +459,50 @@ class LayoutMixin:
             return
         if self.sources or (self.album and self.album.tracks):
             empty.place_forget()
+            return
+        self._fit_empty_state()
+
+    def _fit_empty_state(self) -> None:
+        """Centres the guidance in the table body below the header, dropping parts that do not fit."""
+        tree, empty = self.tracks_tree, self.empty_state
+        heading = self._tree_heading_height()
+        margin = self._px(4)
+        wrap = max(self._px(120), min(self._px(420), tree.winfo_width() - 2 * margin))
+        parts = self.empty_state_parts
+        for widget, _gap in parts[1:3]:
+            widget.configure(wraplength=wrap)
+        shown = empty_state_parts(
+            [widget.winfo_reqheight() for widget, _gap in parts],
+            [gap for _widget, gap in parts],
+            tree.winfo_height() - heading - 2 * margin,
+        )
+        if shown != self.empty_state_shown:
+            # 拖动窗口边缘时会连续触发，只在可见部分变化时重新排列。
+            self.empty_state_shown = shown
+            for widget, _gap in parts:
+                widget.pack_forget()
+            for position, index in enumerate(shown):
+                widget, gap = parts[index]
+                widget.pack(pady=(gap if position else 0, 0))
+        if shown:
+            # rely 0.5 加上表头高度的一半，正好是表头下方内容区的中心。
+            empty.place(in_=tree, relx=0.5, rely=0.5, y=heading // 2, anchor="center")
         else:
-            empty.place(in_=self.tracks_tree, relx=0.5, rely=0.55, anchor="center")
+            empty.place_forget()
+
+    def _tree_heading_height(self) -> int:
+        """Height of the track table header, found by asking the table which region each row of pixels is in."""
+        tree = self.tracks_tree
+        x, low, high = self._px(8), 0, tree.winfo_height()
+        if high <= 1 or tree.identify_region(x, 0) != "heading":
+            return 0
+        while low + 1 < high:
+            middle = (low + high) // 2
+            if tree.identify_region(x, middle) == "heading":
+                low = middle
+            else:
+                high = middle
+        return high
 
     def _show_search_page(self) -> None:
         self._show_left_page("search")

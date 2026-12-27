@@ -529,13 +529,25 @@ class AppTests(unittest.TestCase):
     def test_empty_state_shows_only_without_rows(self):
         a = self.app
         a.empty_state = Mock()
-        a.tracks_tree = Mock()
+        a._fit_empty_state = Mock()
         a.sources, a.album = [], None
         a._update_empty_state()
-        a.empty_state.place.assert_called_once()
+        a._fit_empty_state.assert_called_once()
         a.album = self.album()
         a._update_empty_state()
         a.empty_state.place_forget.assert_called_once()
+        a._fit_empty_state.assert_called_once()
+
+    def test_empty_state_drops_parts_that_do_not_fit(self):
+        from disctag.ui.layout import empty_state_parts
+
+        heights, gaps = [87, 40, 60, 62], [0, 3, 6, 18]
+        self.assertEqual(empty_state_parts(heights, gaps, 276), [0, 1, 2, 3])
+        # 先隐藏音符，再隐藏说明，然后是按钮（标题栏里另有导入按钮）；标题最后才隐藏。
+        self.assertEqual(empty_state_parts(heights, gaps, 275), [1, 2, 3])
+        self.assertEqual(empty_state_parts(heights, gaps, 185), [1, 3])
+        self.assertEqual(empty_state_parts(heights, gaps, 119), [1])
+        self.assertEqual(empty_state_parts(heights, gaps, 39), [])
 
     def test_single_album_result_stays_with_open_folder_link(self):
         from disctag.models import ConversionResult
